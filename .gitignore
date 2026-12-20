@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+.DS_Store
+data/
+runs/
+dist/
+*.npz
+*.pt
+!weights/mean_42.pt
+!weights/attention_42.pt
