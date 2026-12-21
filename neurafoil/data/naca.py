@@ -10,6 +10,10 @@ from .grid import FloatArray, grid_name, physical_stations
 RE_MIN = 2e6
 RE_MAX = 6e6
 
+# Median distance from (1, 0) to the last wall-face centre on the 1,440
+# training surfaces, rounded to six decimal places in chord units.
+_LAST_FACE_DISTANCE = 0.000354
+
 _NACA5_NORMAL_PARAMS = {
     1: (0.0580, 361.4),
     2: (0.1260, 51.64),
@@ -183,11 +187,32 @@ def build_flow_params(aoa_deg: float, re: float) -> FloatArray:
     return np.array([np.sin(aoa_rad), np.cos(aoa_rad), re_norm], dtype=np.float32)
 
 
+def _model_ordinates(stations: FloatArray, airfoil_y: FloatArray) -> FloatArray:
+    """Approximate the constant endpoint extension used for CFD face centres.
+
+    The input is a closed outline. Distance to the tip is measured in the
+    section plane, so the two sides can have different numbers of affected nodes.
+    """
+    result: FloatArray = airfoil_y.copy()
+    dx = 1.0 - stations.astype(np.float64)
+    for y in result:
+        distance = np.hypot(dx, y.astype(np.float64))
+        # The nose is outside the radius and the closed tip lies inside it.
+        i = np.flatnonzero(distance >= _LAST_FACE_DISTANCE)[-1]
+        radii = distance[i : i + 2][::-1]
+        heights = y[i : i + 2][::-1]
+        y[i + 1 :] = np.interp(_LAST_FACE_DISTANCE, radii, heights)
+    return result
+
+
 def generate_naca_sample(
     naca_code: str, x_grid: ArrayLike, aoa_deg: float, re: float
 ) -> dict[str, FloatArray]:
-    """Generate a procedural sample dict for predict.py."""
+    """Build model inputs for a procedural airfoil. Use generate_naca_geometry for its closed outline."""
+    geometry = generate_naca_geometry(naca_code, x_grid)
+    stations = physical_stations(geometry["cp_x"], geometry["x_le"])
     return {
-        **generate_naca_geometry(naca_code, x_grid),
+        **geometry,
+        "airfoil_y": _model_ordinates(stations, geometry["airfoil_y"]),
         "flow_params": build_flow_params(aoa_deg, re),
     }

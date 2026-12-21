@@ -72,6 +72,35 @@ class GridTest(unittest.TestCase):
         upper, lower = symmetric["airfoil_y"]
         np.testing.assert_allclose(upper, -lower)
 
+    def test_naca_inputs_match_the_apps_at_the_trailing_edge(self) -> None:
+        # The steeper upper surface of 9818 has only two nodes beyond the last face.
+        for code, upper, lower in (
+            ("2412", (3, 0.000073978736), (3, -0.000027386819)),
+            ("9818", (2, 0.000275780563), (3, 0.000191552201)),
+        ):
+            with self.subTest(code=code):
+                outline = generate_naca_airfoil_y(code, CHEBYSHEV)
+                sample = generate_naca_sample(code, CHEBYSHEV, 5, 3e6)
+                y = sample["airfoil_y"]
+                self.assertEqual(y.dtype, np.float32)
+                for side, (count, height) in enumerate((upper, lower)):
+                    np.testing.assert_array_equal(y[side, :-count], outline[side, :-count])
+                    np.testing.assert_allclose(y[side, -count:], height, rtol=0, atol=1e-10)
+
+    def test_five_digit_naca_extension_keeps_the_original_grid(self) -> None:
+        for code in ("23012", "23112"):
+            with self.subTest(code=code):
+                outline = generate_naca_airfoil_y(code, CHEBYSHEV)
+                sample = generate_naca_sample(code, CHEBYSHEV, 5, 3e6)
+                np.testing.assert_array_equal(sample["cp_x"], CHEBYSHEV)
+                x = physical_stations(sample["cp_x"], sample["x_le"])
+                for side, values in zip(outline, sample["airfoil_y"], strict=True):
+                    radius = np.hypot(1 - x.astype(np.float64), side.astype(np.float64))
+                    interior = radius >= 0.000354
+                    np.testing.assert_array_equal(values[interior], side[interior])
+                    expected = np.interp(0.000354, radius[::-1], side[::-1])
+                    np.testing.assert_allclose(values[~interior], expected, rtol=0, atol=1e-10)
+
     def test_naca_cambered_nose_includes_the_return_arc(self) -> None:
         sample = generate_naca_sample("2412", CHEBYSHEV, 5, 3e6)
         np.testing.assert_array_equal(sample["cp_x"], CHEBYSHEV)

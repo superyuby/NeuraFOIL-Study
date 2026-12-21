@@ -41,6 +41,8 @@ From the checkout, run this command with Python 3.10+ and NumPy installed. It ch
 python -m scripts.verify_results
 ```
 
+The archived fits and scores come from `v0.4.0`. Version `0.4.1` changes the trailing-edge inputs for generated NACA predictions. The verifier therefore reports a different package fingerprint. The [reproduction guide](docs/reproducing.md#standalone-naca-inputs) explains how to check the difference.
+
 ## Setup
 
 Use **Python 3.12** for development and reproduction. The package supports Python 3.10 or later with compatible dependency versions. The [CI workflow](.github/workflows/tests.yml) targets Python 3.12 on Linux, macOS and Windows, plus Python 3.10 on Linux. From the repository root, choose the setup for your shell in a fresh checkout.
@@ -140,6 +142,8 @@ After both seed 42 fits finish, use the pair to inspect a NACA airfoil. Predicti
 ```sh
 python predict.py --both --naca 2412 --aoa 5 --re 3000000 --plot runs/prediction.png --benchmark
 ```
+
+For `--naca`, both models use the same trailing-edge sampling as the web and iPhone apps. The predictor estimates the final wall-face height on each side and extends it to the tip. The sampling plot keeps the closed outline. `--save` records the model inputs so that `--input` can reuse them unchanged. See [standalone NACA inputs](docs/reproducing.md#standalone-naca-inputs) for the approximation and its limits.
 
 The optional `--benchmark` reports parameter counts and median CPU time per case with maps disabled. The heatmap shows the mean attention weight from each target station to each source station. Add `--save runs/example.npz` to keep all four heads separately. The map describes how the network mixes features. It cannot establish physical causation.
 

@@ -257,11 +257,21 @@ Copy the best checkpoints for a seed (for example `cnn_42.pt` and `self_attentio
 python predict.py --both --weights runs/self-attention --seed 42 --naca 2412 --aoa 5 --re 3000000 --save runs/example.npz
 ```
 
-For a prepared case, use `--input "case.npz"` in place of the NACA and flow options. Its `cp_x` must match the checkpoint. Chebyshev models also need the scalar `x_le`. The [NACA generator](../neurafoil/data/naca.py) offsets thickness normal to the camber line, closes the trailing edge and splits the contour at the actual nose.
+For a prepared case, use `--input "case.npz"` in place of the NACA and flow options. Its `cp_x` must match the checkpoint. Chebyshev models also need the scalar `x_le`. The predictor uses the stored heights directly, including when replaying an earlier prediction.
 
 The output includes the geometry and flow plus `cp`, `cf` and `coeffs` prefixed with `cnn_` or `self_attention_`. Only the augmented model emits `self_attention_weights` with shape `[4, 200, 200]` for one case. Each row represents a target station and sums to one over source stations. With the optional `plot` extra, add `--plot runs/example.png` to see the traces and a heatmap averaged over heads. The axes use physical chord positions. Use the saved per-head maps to inspect differences hidden by averaging.
 
 Use `python predict.py --both --benchmark` to print the PyTorch version, CPU intra-op thread count, parameter counts and median CPU latency for each model on the same case. The command alternates model order, performs five warm-ups, then times 30 single-case predictions per variant. It includes normalization and conversion back to physical units and excludes file loading, geometry generation, maps and plotting. Record the CPU model alongside the timing output. This benchmark does not measure MPS or Core ML deployment speed.
+
+### Standalone NACA inputs
+
+The [NACA generator](../neurafoil/data/naca.py) offsets thickness normal to the camber line, closes the trailing edge and splits the contour at the actual nose. The sampling plot shows this closed geometry. The CFD training inputs extend the last available wall-face height to the trailing edge because the mesh samples face centres.
+
+Starting with `v0.4.1`, `--naca` approximates that final face on each surface independently. Its distance from the tip at (1, 0) is 0.000354 chord, the rounded median Euclidean distance across the 1,440 training surfaces. The predictor interpolates the height at this radius between adjacent sampled points and repeats it at every station closer to the tip. The physical x coordinates stay fixed. For NACA 2412 this changes the last three heights per side. The number can differ between surfaces.
+
+This approximation aligns inputs with the deployment apps. The network predicts all fields and forces directly. Accuracy on a specific analytic profile still requires an independent reference solution. Use caution outside the nominal AirfRANS range of −5° to 15° incidence and Reynolds numbers of 2 to 6 million.
+
+The original fits and evaluation used `v0.4.0` (commit `56f5d09`). To check the package fingerprint difference in a Git clone, run `git diff v0.4.0 v0.4.1 -- neurafoil/`. The sole package change is the standalone sampler in `data/naca.py`. CFD preprocessing, archived results, training and the six checkpoints are unchanged. Use the original revision for an exact source match or to resume an original fit.
 
 ## Development checks
 

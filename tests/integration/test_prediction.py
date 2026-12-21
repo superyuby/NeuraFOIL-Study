@@ -15,6 +15,7 @@ from neurafoil import evaluation, inference, training
 from neurafoil.cli import predict
 from neurafoil.data.grid import CHEBYSHEV
 from neurafoil.data.io import read_cases
+from neurafoil.data.naca import generate_naca_sample
 from neurafoil.model import AirfoilCpNet
 from tests.fixtures import write_fixture, write_training_cases
 
@@ -76,6 +77,20 @@ class PredictionTest(unittest.TestCase):
                     for key, tensor in outputs.items():
                         self.assertTrue(torch.isfinite(tensor).all())
                         np.testing.assert_allclose(saved[f"{name}_{key}"], tensor[0].numpy())
+
+    def test_saved_naca_prediction_replays_without_extending_the_edge_twice(self) -> None:
+        first, replay = self.folder / "naca.npz", self.folder / "replay.npz"
+        options = ["--both", "--weights", str(self.folder)]
+        predict.main([*options, "--naca", "2412", "--save", str(first)])
+        predict.main([*options, "--input", str(first), "--save", str(replay)])
+        with np.load(first, allow_pickle=False) as original, np.load(replay, allow_pickle=False) as saved:
+            expected = generate_naca_sample("2412", CHEBYSHEV, 5, 3e6)
+            np.testing.assert_array_equal(original["airfoil_y"], expected["airfoil_y"])
+            np.testing.assert_array_equal(saved["airfoil_y"], original["airfoil_y"])
+            for name in ("cnn", "self_attention"):
+                for field in ("cp", "cf", "coeffs"):
+                    key = f"{name}_{field}"
+                    np.testing.assert_allclose(saved[key], original[key])
 
     def test_cpu_benchmark_reports_both_model_sizes(self) -> None:
         output = io.StringIO()
