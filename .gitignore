@@ -1,0 +1,29 @@
+# Local tools and Python caches
+/.venv/
+/.idea/
+/.local/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+.DS_Store
+
+# Keep private cases, experiments and local archives out of the study.
+# Anchor these directories so neurafoil/data/ stays visible to Git.
+/data/
+/OF_dataset/
+/runs/
+/dist/
+/build/
+*.egg-info/
+*.zip
+*.whl
+*.npz
+*.vtp
+*.vtu
+*.pth
+*.ckpt
+*.pt
+*.pt.tmp
+*.csv.tmp

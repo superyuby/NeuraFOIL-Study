@@ -1,0 +1,187 @@
+"""Verify the study plan, held-out split and recovery safeguards."""
+
+import argparse
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from importlib.metadata import PackageNotFoundError
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from neurafoil.cli.study import check_data, main, prepare_output
+from neurafoil.cli.variants import add_variant_arguments, selected_variants
+from neurafoil.data.grid import CHEBYSHEV
+from neurafoil.data.io import SHAPES, read_manifest
+from neurafoil.paths import DEFAULT_DATA
+from neurafoil.provenance import source_fingerprint, split_fingerprint, validate_seeds
+from tests.fixtures import write_fixture, write_training_cases
+
+
+class StudyTest(unittest.TestCase):
+    def test_prepared_manifest_requires_a_separate_validation_split(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            manifest = {"full_train": ["a"], "full_test": ["b"]}
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertEqual(read_manifest(path, prepared=False), manifest)
+            with self.assertRaisesRegex(ValueError, "full_val"):
+                read_manifest(path, prepared=True)
+
+    def test_check_prints_the_default_plan_without_creating_a_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "study"
+            output = io.StringIO()
+            with (
+                patch("neurafoil.cli.study.check_data", return_value={"data_sha256": "example"}) as check,
+                redirect_stdout(output),
+            ):
+                main(["--device", "mps", "--out", str(out), "--check"])
+            check.assert_called_once_with(DEFAULT_DATA)
+            plan = json.loads(output.getvalue())
+            self.assertEqual(plan["seeds"], [42, 43, 44])
+            self.assertEqual(plan["epochs"], 5500)
+            self.assertEqual(plan["device"], "mps")
+            self.assertEqual(plan["variants"], ["cnn", "self_attention"])
+            self.assertEqual(plan["coefficient_pooling"], "mean")
+            self.assertEqual(plan["primary_metrics"], ["cp", "cf"])
+            self.assertEqual(plan["loss"], "median_scaled_mae_v1")
+            self.assertEqual(plan["loss_weights"], {"cp": 0.4, "cf": 0.4, "coeffs": 0.2})
+            self.assertEqual(plan["source_sha256"], source_fingerprint())
+            self.assertFalse(out.exists())
+
+    def test_preflight_supports_a_numpy_only_environment(self) -> None:
+        output = io.StringIO()
+        with (
+            patch("neurafoil.cli.study.check_data", return_value={"data_sha256": "example"}),
+            patch("neurafoil.provenance.version", side_effect=PackageNotFoundError("torch")),
+            redirect_stdout(output),
+        ):
+            main(["--check"])
+            self.assertEqual(json.loads(output.getvalue())["torch"], "unavailable")
+            with (
+                tempfile.TemporaryDirectory() as tmp,
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit),
+            ):
+                main(["--out", str(Path(tmp) / "missing-torch")])
+
+    def test_split_identity_includes_case_order_and_target_content(self) -> None:
+        cases = {key: np.zeros((2, *shape), dtype=np.float32) for key, shape in SHAPES.items()}
+        cases["cp_x"] = CHEBYSHEV
+        cases["x_le"] = np.zeros(2, dtype=np.float32)
+        original = split_fingerprint(["a", "b"], cases)
+        self.assertNotEqual(split_fingerprint(["b", "a"], cases), original)
+        cases["cp"][0, 0, 3] = 0.1
+        self.assertNotEqual(split_fingerprint(["a", "b"], cases), original)
+
+    def test_resume_preflight_requires_matching_run_without_creating_files(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("neurafoil.cli.study.check_data", return_value={"data_sha256": "example"}),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            folder = Path(tmp) / "missing"
+            with self.assertRaises(SystemExit):
+                main(["--resume", "--check", "--out", str(folder)])
+            self.assertFalse(folder.exists())
+
+    def test_select_one_or_both_encoders(self) -> None:
+        for option, variants in (
+            ("--no-self-attention", ["cnn"]),
+            ("--self-attention", ["self_attention"]),
+            ("--no-attention", ["cnn"]),
+            ("--attention", ["self_attention"]),
+            ("--both", ["cnn", "self_attention"]),
+        ):
+            with (
+                self.subTest(option=option),
+                patch("neurafoil.cli.study.check_data", return_value={"data_sha256": "example"}),
+            ):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    main([option, "--check"])
+                self.assertEqual(json.loads(output.getvalue())["variants"], variants)
+
+    def test_individual_commands_default_to_cnn_and_reject_contradictory_flags(self) -> None:
+        for paired in (False, True):
+            parser = argparse.ArgumentParser()
+            add_variant_arguments(parser, paired=paired)
+            default = (False, True) if paired else (False,)
+            self.assertEqual(selected_variants(parser.parse_args([])), default)
+            for args in (
+                ["--both", "--self-attention"],
+                ["--both", "--no-self-attention"],
+                ["--no-self-attention", "--self-attention"],
+                ["--attention", "--no-attention"],
+            ):
+                with (
+                    self.subTest(paired=paired, args=args),
+                    redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit),
+                ):
+                    parser.parse_args(args)
+
+    def test_code_identity_is_portable_and_covers_local_edits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            module = package / "data" / "features.py"
+            module.parent.mkdir()
+            module.write_bytes(b"x = 1\n")
+            first = source_fingerprint(package)
+            module.write_bytes(b"x = 1\r\n")
+            self.assertEqual(first, source_fingerprint(package))
+            module.write_bytes(b"x = 2\n")
+            self.assertNotEqual(first, source_fingerprint(package))
+
+    def test_preflight_requires_held_out_files_but_does_not_read_them(self) -> None:
+        counts = {"full_train": 2, "full_val": 1, "full_test": 1}
+        with tempfile.TemporaryDirectory() as tmp, patch("neurafoil.cli.study.EXPECTED_COUNTS", counts):
+            data = Path(tmp)
+            write_training_cases(data)
+            with self.assertRaisesRegex(FileNotFoundError, "held_out"):
+                check_data(data)
+            # This placeholder would fail if preflight tried to load test arrays.
+            (data / "held_out.npz").touch()
+            first = check_data(data)
+            write_fixture(data, "v", 8)
+            second = check_data(data)
+            self.assertEqual(first["target_scales"], second["target_scales"])
+            self.assertEqual(first["split_ids_sha256"], second["split_ids_sha256"])
+            self.assertNotEqual(first["data_sha256"], second["data_sha256"])
+            (data / "v.npz").write_bytes((data / "a.npz").read_bytes())
+            with self.assertRaisesRegex(ValueError, "Duplicate geometry and flow"):
+                check_data(data)
+
+    def test_seeds_are_distinct_unsigned_32_bit_integers(self) -> None:
+        validate_seeds([0, 42, 2**32 - 1])
+        for seeds in ([], [42, 42], [42, 42 + 2**32], [2**64], [-1], [True]):
+            with self.subTest(seeds=seeds), self.assertRaises(ValueError):
+                validate_seeds(seeds)
+
+    def test_resume_requires_matching_run_metadata(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "study"
+            settings = {
+                "data_sha256": "original",
+                "source_sha256": "source",
+                "seeds": [42],
+                "device": "cpu",
+                "variants": ["cnn", "self_attention"],
+            }
+            prepare_output(folder, settings, resume=False)
+            with self.assertRaises(FileExistsError):
+                prepare_output(folder, settings, resume=False)
+            for key, value in [
+                ("data_sha256", "changed"),
+                ("source_sha256", "changed"),
+                ("variants", ["cnn"]),
+            ]:
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "same dataset"):
+                    prepare_output(folder, {**settings, key: value}, resume=True)
+            prepare_output(folder, settings, resume=True)
+            self.assertEqual(json.loads((folder / "run.json").read_bytes()), settings)

@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neurafoil-attention-study"
+version = "0.4.0"
+description = "AirfRANS preprocessing and a paired study of convolutional encoders with and without self-attention"
+readme = "README.md"
+requires-python = ">=3.10"
+dynamic = ["dependencies"]
+
+[project.optional-dependencies]
+cache = ["pydantic>=2,<3"]
+plot = ["matplotlib"]
+
+[project.scripts]
+neurafoil-preprocess = "neurafoil.cli.preprocess:main"
+neurafoil-train = "neurafoil.cli.train:main"
+neurafoil-predict = "neurafoil.cli.predict:main"
+neurafoil-compare = "neurafoil.cli.compare:main"
+neurafoil-plot = "neurafoil.cli.plot:main"
+neurafoil-study = "neurafoil.cli.study:main"
+
+[tool.setuptools]
+packages = ["neurafoil", "neurafoil.cli", "neurafoil.data"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.package-data]
+"neurafoil" = ["py.typed"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["neurafoil", "tests", "scripts", "train.py", "predict.py", "compare.py", "preprocess.py", "plot.py", "study.py"]
+strict = true
+untyped_calls_exclude = ["torch"]

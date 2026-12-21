@@ -1,0 +1,56 @@
+{
+  "protocol": "encoder_self_attention_v2",
+  "variants": [
+    "cnn",
+    "self_attention"
+  ],
+  "coefficient_pooling": "mean",
+  "primary_metrics": [
+    "cp",
+    "cf"
+  ],
+  "grid": "chebyshev",
+  "counts": {
+    "full_train": 720,
+    "full_test": 200,
+    "full_val": 80
+  },
+  "split_ids_sha256": "7c8f3358de443ad79bc2792c8dc0ec6dda39ec9ff7bc9a654391bda0a1e6c22b",
+  "data_sha256": "4115b594f15d4d2d88102d44f805d8453f901a716cf5fba945edeaeb9e8e2a14",
+  "preprocessing": {
+    "grid": "chebyshev",
+    "coordinates": "x_le + (1 - x_le) * cp_x",
+    "stations": 200,
+    "validation_seed": 42,
+    "kinematic_viscosity": 1.56e-05,
+    "source": "AirfRANS cached wall fields"
+  },
+  "coordinates": "nose_to_trailing_edge",
+  "target_scales": {
+    "cp": 0.4863413870334625,
+    "cf": 0.0014440590748563409,
+    "cl": 0.7358960509300232,
+    "cd": 0.0033811882603913546
+  },
+  "source_sha256": "acb304999c3e5e29376f40d5282672a58427a2e16d2f30507d626d49479907a7",
+  "loss": "median_scaled_mae_v1",
+  "loss_weights": {
+    "cp": 0.4,
+    "cf": 0.4,
+    "coeffs": 0.2
+  },
+  "epochs": 5500,
+  "batch": 64,
+  "device": "mps",
+  "learning_rate": 0.0002,
+  "weight_decay": 0.0005,
+  "minimum_learning_rate": 1e-06,
+  "numpy": "2.5.5",
+  "torch": "2.16.0",
+  "geometry_stats": "symmetric",
+  "seeds": [
+    42,
+    43,
+    44
+  ]
+}

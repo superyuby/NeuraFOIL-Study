@@ -1,0 +1,37 @@
+minimum_pre_commit_version: "4.4.0"
+
+repos:
+  - repo: local
+    hooks:
+      - id: study-artifacts
+        name: Keep local CFD data and experiments out of Git
+        language: fail
+        entry: Remove local datasets, training outputs and build artifacts from the commit.
+        files: '(?i)^(?:(?:\.local|data|OF_dataset|runs|build|dist)/|.*\.(?:npz|pt|pth|ckpt|vtu|vtp|zip|whl|pt\.tmp|csv\.tmp)$)'
+
+      - id: merge-conflicts
+        name: Check for unresolved merge conflicts
+        language: pygrep
+        entry: '^(?:<{7}|>{7}|\|{7})(?: |$)'
+        types: [text]
+
+      - id: trailing-whitespace
+        name: Check for trailing whitespace
+        language: pygrep
+        entry: '[ \t]+\r?$'
+        types: [text]
+
+      # Use the same Ruff executable as CI, without downloading a hook environment.
+      - id: ruff-check
+        name: Ruff lint
+        language: unsupported
+        entry: ruff check --force-exclude
+        types_or: [python, pyi]
+        require_serial: true
+
+      - id: ruff-format
+        name: Ruff formatting
+        language: unsupported
+        entry: ruff format --check --force-exclude
+        types_or: [python, pyi]
+        require_serial: true
