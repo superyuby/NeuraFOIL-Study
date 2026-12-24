@@ -18,7 +18,7 @@ from typing import TypedDict
 import numpy as np
 from numpy.typing import ArrayLike
 
-from .data.io import SHAPES, read_manifest_with_checksums
+from .data.io import SHAPES, read_manifest
 
 # The folder with the source code of this package.
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -145,10 +145,10 @@ def data_fingerprint(folder: Path, train: Mapping[str, ArrayLike], val: Mapping[
         The fingerprint as 64 hexadecimal characters.
     """
     validate_distinct_inputs(train=train, val=val)
-    manifest, hashes = read_manifest_with_checksums(folder / "manifest.json", prepared=True)
+    # Leave out the checksums in the manifest. Older datasets have none, and the same arrays must
+    # give the same fingerprint.
+    manifest = read_manifest(folder / "manifest.json", prepared=True)
     digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode())
-    if hashes:
-        digest.update(json.dumps(hashes, sort_keys=True).encode())
     for split in (train, val):
         for key in (*SHAPES, "station_grid", "x_le"):
             digest.update(np.asarray(split[key], dtype="<f4").tobytes())

@@ -15,9 +15,9 @@ import numpy as np
 from neurafoil.cli.study import check_data, main, prepare_output
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
 from neurafoil.data.grid import CHEBYSHEV
-from neurafoil.data.io import SHAPES, read_manifest
+from neurafoil.data.io import SHAPES, read_cases, read_manifest
 from neurafoil.paths import DEFAULT_DATA
-from neurafoil.provenance import source_fingerprint, split_fingerprint, validate_seeds
+from neurafoil.provenance import data_fingerprint, source_fingerprint, split_fingerprint, validate_seeds
 from tests.fixtures import write_fixture, write_training_cases
 
 
@@ -147,6 +147,19 @@ class StudyTest(unittest.TestCase):
             self.assertEqual(first, source_fingerprint(package))
             module.write_bytes(b"x = 2\n")
             self.assertNotEqual(first, source_fingerprint(package))
+
+    def test_checksums_do_not_change_the_data_fingerprint(self) -> None:
+        # Preparing an older dataset again adds checksums to the manifest and leaves every array the same.
+        # Models trained on the older one must still accept it.
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp)
+            manifest = write_training_cases(data)
+            train, val = read_cases(data, "train"), read_cases(data, "val")
+            original = data_fingerprint(data, train, val)
+            checksums = {name: "0" * 64 for names in manifest.values() for name in names}
+            text = json.dumps({**manifest, "case_sha256": checksums})
+            (data / "manifest.json").write_text(text, encoding="utf-8")
+            self.assertEqual(data_fingerprint(data, train, val), original)
 
     def test_preflight_requires_held_out_files_but_does_not_read_them(self) -> None:
         # First the test file is missing, then it exists but is empty. Changing a validation case
