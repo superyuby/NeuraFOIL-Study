@@ -10,15 +10,10 @@ The first docstring of each command file is also the text shown by --help.
 """
 
 from pathlib import Path
-from pickle import UnpicklingError
-from zipfile import BadZipFile
 
-# The kinds of error we expect from bad input files. Anything else is a bug in our code, so we let
-# it show its full error.
-#
-# NumPy and PyTorch report invalid archives and incompatible checkpoints differently.
-DATA_ERRORS = (OSError, TypeError, ValueError, KeyError, BadZipFile, EOFError)
-MODEL_ERRORS = (*DATA_ERRORS, RuntimeError, UnpicklingError)
+# The kinds of error that our checks raise for wrong options and bad input files. Anything else is a
+# bug or a crash during training, so we let it show its full error.
+INPUT_ERRORS = (OSError, ValueError)
 
 
 def check_output(path: Path, *suffixes: str) -> None:

@@ -4,7 +4,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from neurafoil.cli import DATA_ERRORS, print_message
+from neurafoil.cli import INPUT_ERRORS, print_message
 from neurafoil.data.preprocessing import preprocess
 from neurafoil.paths import DEFAULT_DATA
 
@@ -29,8 +29,8 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         counts = preprocess(args.source, args.out, surface_cache=args.surface_cache, seed=args.seed)
-    except DATA_ERRORS as exc:
-        parser.error(str(exc) or "Empty or truncated input file")
+    except INPUT_ERRORS as exc:
+        parser.error(str(exc))
     print_message(
         f"Prepared {args.out} ({counts['full_train']} train, {counts['full_val']} validation, "
         f"{counts['full_test']} test)"

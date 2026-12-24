@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from neurafoil.cli import MODEL_ERRORS
+from neurafoil.cli import INPUT_ERRORS
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
 from neurafoil.paths import DEFAULT_DATA
 
@@ -43,8 +43,8 @@ def main(argv: list[str] | None = None) -> None:
             batch=args.batch,
             device=args.device,
         )
-    except MODEL_ERRORS as exc:
-        parser.error(str(exc) or "Empty or truncated input file")
+    except INPUT_ERRORS as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

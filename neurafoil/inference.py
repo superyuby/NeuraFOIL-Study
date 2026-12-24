@@ -8,6 +8,7 @@ back to real values.
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from pickle import UnpicklingError
 
 import torch
 from numpy.typing import ArrayLike
@@ -58,16 +59,18 @@ def _load_checkpoint(folder: Path, *, attention: bool, seed: int) -> Checkpoint:
         The model and everything we know about its training.
 
     Raises:
-        TypeError: If a part of the file is missing or has the wrong type.
-        ValueError: If the content is invalid or belongs to another model.
+        ValueError: If the content is incomplete, invalid or belongs to another model.
     """
     path = checkpoint_path(folder, attention=attention, seed=seed)
     check_archive(path)
     # weights_only=True refuses to run code hidden in the file. map_location="cpu" makes a model
     # that was trained on a GPU load on any computer.
-    checkpoint = torch.load(path, weights_only=True, map_location="cpu")
-    if not isinstance(checkpoint, dict) or not isinstance(checkpoint.get("model_kwargs"), dict):
-        raise TypeError(f"{path} lacks the model configuration")
+    try:
+        checkpoint = torch.load(path, weights_only=True, map_location="cpu")
+    except (RuntimeError, UnpicklingError) as exc:
+        raise ValueError(f"{path} does not hold plain PyTorch weights") from exc
+    if not isinstance(checkpoint, dict) or "model_kwargs" not in checkpoint:
+        raise ValueError(f"{path} lacks the model configuration")
     # Does the content match the file name we asked for?
     config = checkpoint["model_kwargs"]
     # Identity rejects integer flags and older checkpoints that described pooling.
@@ -82,9 +85,9 @@ def _load_checkpoint(folder: Path, *, attention: bool, seed: int) -> Checkpoint:
     if config.keys() != {"attention"}:
         raise ValueError(f"{path} has an unsupported study architecture. Only attention may vary.")
     # Is all the extra information there, and was the model trained with the current loss?
-    stats = checkpoint.get("stats")
-    if not isinstance(stats, dict):
-        raise TypeError(f"{path} is missing normalization statistics")
+    if "stats" not in checkpoint:
+        raise ValueError(f"{path} is missing normalization statistics")
+    stats = checkpoint["stats"]
     recipe: Recipe | None = checkpoint.get("recipe")
     if not isinstance(recipe, dict) or not Recipe.__required_keys__.issubset(recipe):
         raise ValueError(f"{path} is missing a complete training recipe")
@@ -92,7 +95,7 @@ def _load_checkpoint(folder: Path, *, attention: bool, seed: int) -> Checkpoint:
         raise ValueError(f"{path} uses an incompatible loss recipe. Train a new checkpoint.")
     validate_stats(stats)
     # Are the best epoch and its loss sensible numbers?
-    best, loss = checkpoint["epoch"], checkpoint["val_loss"]
+    best, loss = checkpoint.get("epoch", 0), checkpoint.get("val_loss", math.nan)
     if type(best) is not int or best < 1 or type(loss) not in (float, int) or not math.isfinite(loss):
         raise ValueError(f"{path} has invalid best-epoch metadata")
     # Older standalone weights have no completion record. Allow single-model
@@ -107,7 +110,12 @@ def _load_checkpoint(folder: Path, *, attention: bool, seed: int) -> Checkpoint:
     # All checks passed. Build an empty model, fill in the saved weights and switch it to
     # prediction mode with eval(), which turns dropout off and freezes BatchNorm.
     model = AirfoilCpNet(attention=attention)
-    model.load_state_dict(checkpoint["model"])
+    try:
+        model.load_state_dict(checkpoint["model"])
+    except (KeyError, RuntimeError) as exc:
+        raise ValueError(
+            f"{path} does not fit the layers in model.py. Restore the code that trained it."
+        ) from exc
     return Checkpoint(model.eval(), tensors(stats), recipe, best, loss, completed)
 
 

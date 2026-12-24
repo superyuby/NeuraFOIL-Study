@@ -10,7 +10,6 @@ from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import BadZipFile
 
 import numpy as np
 
@@ -144,10 +143,30 @@ class CommandTest(unittest.TestCase):
             for args, expected in ([], [7, 8]), (["--seeds", "8"], [8]):
                 compare.main(["--weights", tmp, *args])
                 self.assertEqual(scoring.call_args.args[2], expected)
+            (Path(tmp) / "run.json").write_text("{}", encoding="utf-8")
+            self.assert_cli_error(compare.main, ["--weights", tmp], "no list of seeds")
 
-    def test_damaged_wall_archive_has_a_cli_error(self) -> None:
-        with patch.object(preprocess, "preprocess", side_effect=BadZipFile("Corrupt case")):
+    def test_failed_conversion_is_a_cli_error(self) -> None:
+        with patch.object(preprocess, "preprocess", side_effect=ValueError("Corrupt case")):
             self.assert_cli_error(preprocess.main, ["--source", "cases"], "Corrupt case")
+
+    def test_crashes_show_the_full_error(self) -> None:
+        # These errors come from bugs, a full disk or too little memory, not from wrong input.
+        for main, work, args in (
+            (study.main, "neurafoil.cli.study.check_data", []),
+            (train.main, "neurafoil.training.train", []),
+            (compare.main, "neurafoil.cli.compare.compare", []),
+            (predict.main, "neurafoil.cli.predict._run", []),
+            (preprocess.main, "neurafoil.cli.preprocess.preprocess", ["--source", "cases"]),
+            (plot.main, "neurafoil.plotting.plot_sampling", ["sampling"]),
+        ):
+            for error in (KeyError, TypeError, RuntimeError):
+                with (
+                    self.subTest(work=work, error=error),
+                    patch(work, side_effect=error("cp")),
+                    self.assertRaises(error),
+                ):
+                    main(args)
 
     def test_redirected_console_handles_unicode_filenames(self) -> None:
         # cp1252 is an old Windows character set without the letter α.

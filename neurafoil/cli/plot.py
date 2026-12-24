@@ -4,7 +4,7 @@ import argparse
 from importlib.util import find_spec
 from pathlib import Path
 
-from neurafoil.cli import DATA_ERRORS, check_output, print_message
+from neurafoil.cli import INPUT_ERRORS, check_output, print_message
 from neurafoil.paths import DEFAULT_DATA
 
 
@@ -51,8 +51,8 @@ def main(argv: list[str] | None = None) -> None:
             plot_sampling(output, naca=args.naca)
         else:
             plot_dataset(args.data, output)
-    except DATA_ERRORS as exc:
-        parser.error(str(exc) or "Empty or truncated input file")
+    except INPUT_ERRORS as exc:
+        parser.error(str(exc))
     print_message(f"Saved {output}")
 
 

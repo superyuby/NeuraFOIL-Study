@@ -5,7 +5,7 @@ import csv
 import json
 from pathlib import Path
 
-from neurafoil.cli import MODEL_ERRORS, check_output
+from neurafoil.cli import INPUT_ERRORS, check_output
 from neurafoil.metrics import PAIRED_METRICS, Row, paired_interval
 from neurafoil.paths import DEFAULT_DATA, DEFAULT_WEIGHTS
 from neurafoil.report import METRICS, mean_scores
@@ -75,7 +75,10 @@ def main(argv: list[str] | None = None) -> None:
         if args.seeds is None:
             # One seed alone can mislead, so score all seeds of a study.
             plan = args.weights / "run.json"
-            args.seeds = json.loads(plan.read_bytes())["seeds"] if plan.exists() else [42]
+            settings = json.loads(plan.read_bytes()) if plan.exists() else {"seeds": [42]}
+            if "seeds" not in settings:
+                raise ValueError(f"{plan} has no list of seeds. Choose them with --seeds.")
+            args.seeds = settings["seeds"]
         rows = compare(args.data, args.weights, args.seeds, args.split)
         if args.csv:
             args.csv.parent.mkdir(exist_ok=True, parents=True)
@@ -84,8 +87,8 @@ def main(argv: list[str] | None = None) -> None:
                 writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
                 writer.writeheader()
                 writer.writerows(rows)
-    except MODEL_ERRORS as exc:
-        parser.error(str(exc) or "Empty or truncated input file")
+    except INPUT_ERRORS as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

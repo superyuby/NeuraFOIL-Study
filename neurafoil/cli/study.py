@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from neurafoil.cli import MODEL_ERRORS, print_message
+from neurafoil.cli import INPUT_ERRORS, print_message
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
 from neurafoil.data.io import check_archive, read_cases, read_manifest
 from neurafoil.data.normalization import target_scales, training_stats
@@ -182,8 +182,8 @@ def main(argv: list[str] | None = None) -> None:
             rows, differences = evaluate(data, output, args.seeds, split)
             write_comparison(output, split, rows, differences, manifest[f"full_{split}"])
         print_message(f"Reports saved in {output}")
-    except MODEL_ERRORS as exc:
-        parser.error(str(exc) or "Empty or truncated input file")
+    except INPUT_ERRORS as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

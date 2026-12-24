@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from neurafoil.cli import MODEL_ERRORS, check_output, print_message
+from neurafoil.cli import INPUT_ERRORS, check_output, print_message
 from neurafoil.cli.plot import check_plot_output
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
 from neurafoil.data.grid import CHEBYSHEV
@@ -49,8 +49,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         validate_seeds([args.seed])
         _run(args)
-    except MODEL_ERRORS as exc:
-        parser.error(str(exc) or "Empty or truncated input file")
+    except INPUT_ERRORS as exc:
+        parser.error(str(exc))
 
 
 def _run(args: argparse.Namespace) -> None:

@@ -215,6 +215,22 @@ class PredictionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "cnn_42.pt is damaged"):
                 inference.load_model(path.parent)
 
+    def test_incomplete_checkpoints_are_refused(self) -> None:
+        # Files from another project, or from a model with other layers, need a clear message.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cnn_42.pt"
+            state = torch.load(self.folder / path.name, map_location="cpu", weights_only=True)
+            for message, content in {
+                "plain PyTorch weights": path,
+                "model configuration": [1, 2],
+                "normalization statistics": {key: state[key] for key in state if key != "stats"},
+                "best-epoch metadata": {key: state[key] for key in state if key != "epoch"},
+                "fit the layers": {**state, "model": {}},
+            }.items():
+                torch.save(content, path)
+                with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                    inference.load_model(path.parent)
+
     def test_pair_requires_matching_recipes(self) -> None:
         # Pretend that one of the two models was trained with another number of epochs.
         with tempfile.TemporaryDirectory() as tmp:
