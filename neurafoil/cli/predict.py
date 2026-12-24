@@ -1,6 +1,7 @@
 """Predict lift, drag, pressure and wall friction from a NACA profile or a prepared case."""
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +113,16 @@ def _run(args: argparse.Namespace) -> None:
     if not np.array_equal(sample["station_grid"], stats["station_grid"].numpy()):
         raise ValueError("Input and checkpoint have different chord grids")
     print_message(title)
+    # Outside the conditions seen in training, a result can look normal and still be wrong. The
+    # angle is stored as sine and cosine, so allow for a little rounding when turning it back.
+    sine, cosine, re_scaled = map(float, sample["flow_params"])
+    angle = float(np.degrees(np.arctan2(sine, cosine)))
+    if not (-5.001 <= angle <= 15.001 and 0 <= re_scaled <= 1):
+        print(
+            "Warning: this case is outside the training range (angles from -5 to 15 degrees, "
+            "Reynolds numbers from 2 to 6 million). The results can be far off.",
+            file=sys.stderr,
+        )
     # Predict with each model. [None] adds a batch dimension, because the model expects a batch,
     # even if it contains only one airfoil. value[0] removes it again.
     results = {}

@@ -97,6 +97,22 @@ class PredictionTest(unittest.TestCase):
                     key = f"{name}_{field}"
                     np.testing.assert_allclose(saved[key], original[key])
 
+    def test_cases_outside_the_training_range_give_a_warning(self) -> None:
+        # The limits themselves are fine. A saved case must also give the warning when it is reused.
+        saved = str(self.folder / "steep.npz")
+        for options, expected in (
+            (["--aoa", "-5", "--re", "2e6"], False),
+            (["--aoa", "15", "--re", "6e6"], False),
+            (["--aoa", "-5.1"], True),
+            (["--aoa", "15.1", "--save", saved], True),
+            (["--input", saved], True),
+            (["--re", "1.9e6"], True),
+            (["--re", "6.1e6"], True),
+        ):
+            with self.subTest(options=options), redirect_stderr(io.StringIO()) as errors:
+                predict.main(["--weights", str(self.folder), *options])
+                self.assertEqual("outside the training range" in errors.getvalue(), expected)
+
     def test_cpu_benchmark_reports_both_model_sizes(self) -> None:
         output = io.StringIO()
         with redirect_stdout(output):
