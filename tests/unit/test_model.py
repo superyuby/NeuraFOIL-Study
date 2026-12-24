@@ -8,9 +8,43 @@ from torch import nn
 
 from neurafoil.data.grid import CHEBYSHEV
 from neurafoil.model import AirfoilCpNet, StationSelfAttention
+from neurafoil.training import objective
 
 
 class ModelTest(unittest.TestCase):
+    def test_normalized_mae_weights_and_gradients(self) -> None:
+        # Use zeros as the true values, so each prediction is also its own error.
+        field = torch.zeros(2, 2, len(CHEBYSHEV))
+        targets = field, field, torch.zeros(2, 2)
+        self.assertEqual(objective(targets, targets).item(), 0.0)
+
+        # Constant predictions with known errors, so we can compute the loss by hand.
+        cp = torch.full_like(field, 1.0, requires_grad=True)
+        cf = torch.full_like(field, -2.0, requires_grad=True)
+        coeffs = torch.tensor([[3.0, -4.0], [-1.0, 6.0]], requires_grad=True)
+        loss = objective((cp, cf, coeffs), targets)
+        # Mean absolute errors across the two cases are 1, 2, 2 and 5.
+        self.assertAlmostEqual(loss.item(), 0.4 * 1 + 0.4 * 2 + 0.1 * 2 + 0.1 * 5, places=6)
+        # The gradient tells how the loss changes when a prediction changes. For an absolute error
+        # it only depends on the sign of the error, not on its size.
+        d_cp, d_cf, d_coeffs = torch.autograd.grad(loss, (cp, cf, coeffs))
+        torch.testing.assert_close(d_cp, torch.full_like(field, 0.4 / field.numel()))
+        torch.testing.assert_close(d_cf, torch.full_like(field, -0.4 / field.numel()))
+        torch.testing.assert_close(d_coeffs, torch.tensor([[0.05, -0.05], [-0.05, 0.05]]))
+
+    def test_single_station_error_has_fixed_cost_across_profiles(self) -> None:
+        cp = torch.zeros(2, 2, len(CHEBYSHEV))
+        cp[1] = 100.0
+        cf, coeffs = torch.zeros_like(cp), torch.zeros(2, 2)
+        # Move the same error from the nose of a zero profile to a different
+        # surface, station and case. Neither target magnitude nor spacing matters.
+        for index in ((0, 0, 0), (1, 1, len(CHEBYSHEV) // 2)):
+            with self.subTest(index=index):
+                prediction = cp.clone()
+                prediction[index] -= 2.0
+                loss = objective((prediction, cf, coeffs), (cp, cf, coeffs))
+                self.assertAlmostEqual(loss.item(), 0.4 * 2 / cp.numel(), places=8)
+
     def test_attention_requires_a_boolean(self) -> None:
         # A text or a number must not count as True.
         for value in ("pool", "none", 1, None):
@@ -98,6 +132,29 @@ class ModelTest(unittest.TestCase):
                     self.assertGreater(distant, 0)
                 else:
                     self.assertEqual(distant, 0)
+
+    def test_accelerator_training_step_when_available(self) -> None:
+        # Try one real training step on a GPU, if this computer has one.
+        if torch.backends.mps.is_available():
+            device = "mps"
+        elif torch.cuda.is_available():
+            device = "cuda"
+        else:
+            self.skipTest("Requires MPS or CUDA")
+        torch.manual_seed(42)
+        model = AirfoilCpNet(attention=True).to(device)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=2e-4)
+        geometry = torch.randn(2, 5, 200, device=device)
+        flow = torch.randn(2, 3, device=device)
+        fields = torch.randn(2, 2, 200, device=device)
+        forces = torch.randn(2, 2, device=device)
+        loss = objective(model(geometry, flow), (fields, -fields, forces))
+        self.assertTrue(torch.isfinite(loss).item())
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            for value in model.eval()(geometry, flow):
+                self.assertTrue(torch.isfinite(value).all().item())
 
     def test_each_head_trains_query_key_and_value_projections(self) -> None:
         # Check that every part of the attention layer can learn. A gradient of 0 would mean that
