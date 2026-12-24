@@ -136,6 +136,15 @@ class CommandTest(unittest.TestCase):
                 self.assert_cli_error(main, ["--seeds", "42", str(42 + 2**32)], "4294967295")
         self.assert_cli_error(predict.main, ["--seed", "-1"], "4294967295")
 
+    def test_compare_scores_every_seed_of_a_study_by_default(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(compare, "compare") as scoring:
+            compare.main(["--weights", tmp])
+            self.assertEqual(scoring.call_args.args[2], [42])
+            (Path(tmp) / "run.json").write_text('{"seeds": [7, 8]}', encoding="utf-8")
+            for args, expected in ([], [7, 8]), (["--seeds", "8"], [8]):
+                compare.main(["--weights", tmp, *args])
+                self.assertEqual(scoring.call_args.args[2], expected)
+
     def test_damaged_wall_archive_has_a_cli_error(self) -> None:
         with patch.object(preprocess, "preprocess", side_effect=BadZipFile("Corrupt case")):
             self.assert_cli_error(preprocess.main, ["--source", "cases"], "Corrupt case")

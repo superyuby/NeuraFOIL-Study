@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 from pathlib import Path
 
 from neurafoil.cli import MODEL_ERRORS, check_output
@@ -62,13 +63,19 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
-    parser.add_argument("--seeds", type=int, nargs="+", default=[42])
+    parser.add_argument(
+        "--seeds", type=int, nargs="+", help="Default: every seed in run.json, or 42 without that file"
+    )
     parser.add_argument("--split", choices=("val", "test"), default="val")
     parser.add_argument("--csv", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.csv:
             check_output(args.csv, ".csv")
+        if args.seeds is None:
+            # One seed alone can mislead, so score all seeds of a study.
+            plan = args.weights / "run.json"
+            args.seeds = json.loads(plan.read_bytes())["seeds"] if plan.exists() else [42]
         rows = compare(args.data, args.weights, args.seeds, args.split)
         if args.csv:
             args.csv.parent.mkdir(exist_ok=True, parents=True)

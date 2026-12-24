@@ -152,7 +152,7 @@ actual = read_manifest(Path("data/chebyshev-v2/manifest.json"), prepared=True)
 print({split: actual[split] == names for split, names in expected.items()})
 ```
 
-For `compare.py --split test`, a study’s `run.json` determines which pairs must finish before the first test file is opened, even when requesting a subset of seeds. For standalone weights without a study plan, only the requested pairs are checked. Validation comparisons and `predict.py --both` also require a completed, matched pair for every requested seed.
+By default, `compare.py` scores every seed in the study’s `run.json`, or seed 42 without that file. While a study is still running, use `--seeds` to pick finished seeds for a validation comparison. With `--split test`, this plan also determines which pairs must finish before the first test file is opened, even when requesting a subset of seeds. For standalone weights without a study plan, only the requested pairs are checked. Validation comparisons and `predict.py --both` also require a completed, matched pair for every requested seed.
 
 To fit only one encoder, pass `--no-self-attention` for the CNN or `--self-attention` for the augmented CNN. The shorter spellings `--no-attention` and `--attention` are aliases for the same boolean. All three commands (`train.py`, `study.py`, `predict.py`) accept the `--both` shortcut. A single-encoder study skips comparison. Checkpoints from the former attention-pooling experiment are incompatible.
 
