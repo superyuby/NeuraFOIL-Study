@@ -1,8 +1,8 @@
 # NeuraFOIL · Does self-attention improve airfoil predictions?
 
-Imagine changing the nose of a wing section slightly. Could a neural network use that change to predict the pressure near the tail more accurately?
+NeuraFOIL evaluates whether adding self-attention to a one-dimensional convolutional neural network (CNN) improves predictions of pressure and wall shear stress along an airfoil's surface.
 
-NeuraFOIL compares a convolutional neural network (CNN) with a version that adds self-attention. Both learn from the same [AirfRANS simulations](#dataset-attribution).
+Both models use the same training, validation and test splits of the [AirfRANS dataset](#dataset-attribution).
 
 - **Inputs** are the airfoil shape, angle of attack and Reynolds number.
 - **Surface predictions** give pressure (Cp) and wall shear in the freestream direction (Cf) along the upper and lower surfaces.
