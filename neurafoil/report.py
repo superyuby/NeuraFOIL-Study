@@ -50,7 +50,7 @@ def _validate(split: str, rows: list[Row], differences: ErrorArrays, names: list
     if not names or not all(names) or len(set(names)) != len(names):
         raise ValueError("Expected distinct, nonempty case names")
     if set(differences) != set(PAIRED_METRICS):
-        raise ValueError("Expected paired Cp, Cf and Cd differences")
+        raise ValueError("Expected paired Cp, Cf, Cl and Cd differences")
     for key, values in differences.items():
         if values.shape != (len(rows) // 2, len(names)) or not np.isfinite(values).all():
             raise ValueError(f"Expected finite {key} differences with shape [seeds, cases]")
@@ -109,24 +109,28 @@ def _validate(split: str, rows: list[Row], differences: ErrorArrays, names: list
     return seeds
 
 
-def mean_scores(rows: list[Row]) -> Iterator[tuple[str, float, float, str]]:
+def mean_scores(rows: list[Row]) -> Iterator[tuple[str, float, float, str, str]]:
     """Average each metric over the seeds and compare the two variants.
 
     Args:
         rows: The table with one row per model, CNN and self-attention in turn.
 
     Yields:
-        The metric name, the CNN mean, the self-attention mean and the change in percent as text.
+        The metric name, the CNN mean, the self-attention mean, the change in percent as text, and
+        for how many seeds self-attention had the lower error, for example "1 of 3".
     """
     for key in METRICS:
         if key in rows[0]:
             # The rows alternate between CNN and self-attention. reshape(-1, 2) puts each pair on
             # one line, so averaging over axis 0 gives one mean per variant.
-            cnn, attention = np.array([float(row[key]) for row in rows]).reshape(-1, 2).mean(axis=0)
+            pairs = np.array([float(row[key]) for row in rows]).reshape(-1, 2)
+            cnn, attention = pairs.mean(axis=0)
+            # One seed can dominate the mean, so also count the seeds that improved.
+            wins = int((pairs[:, 1] < pairs[:, 0]).sum())
             # For example, 0.5 instead of 1.0 gives "-50.00%". This is impossible if the CNN error
             # is 0.
             change = f"{100 * (attention / cnn - 1):+.2f}%" if cnn else "n/a"
-            yield key, cnn, attention, change
+            yield key, cnn, attention, change, f"{wins} of {len(pairs)}"
 
 
 def _sensitivity(rows: list[Row]) -> list[str]:
@@ -163,7 +167,7 @@ def write_comparison(
     differences: ErrorArrays,
     names: list[str],
 ) -> None:
-    """Write a Markdown report, per-model scores and paired Cp, Cf and Cd CSVs.
+    """Write a Markdown report, per-model scores and paired Cp, Cf, Cl and Cd CSVs.
 
     Existing reports are never overwritten with different content.
 
@@ -241,12 +245,12 @@ def _render(
         "",
         "Each metric is averaged across seeds. Negative changes favor self-attention.",
         "",
-        "| Metric | CNN | Self-attention | Change |",
-        "|---|---:|---:|---:|",
+        "| Metric | CNN | Self-attention | Change | Seeds favoring self-attention |",
+        "|---|---:|---:|---:|---:|",
     ]
     # First table: the average score of each variant.
-    for key, cnn, attention, change in mean_scores(rows):
-        lines.append(f"| {METRICS[key]} | {cnn:.8f} | {attention:.8f} | {change} |")
+    for key, cnn, attention, change, wins in mean_scores(rows):
+        lines.append(f"| {METRICS[key]} | {cnn:.8f} | {attention:.8f} | {change} | {wins} |")
     lines.extend(
         [
             "",
@@ -255,24 +259,20 @@ def _render(
             (
                 "Each difference is self-attention minus CNN. Each 95% interval resamples cases 5,000 times "
                 "after averaging differences across seeds. It is conditional on these fits and excludes "
-                "variation from retraining."
+                "variation from retraining. One seed alone can push an interval away from zero, so also "
+                "check the differences per seed."
             ),
             "",
-            "| Metric | Mean difference | 95% case bootstrap interval | Seeds with lower error |",
-            "|---|---:|---:|---:|",
+            "| Metric | Mean difference | 95% case bootstrap interval |",
+            "|---|---:|---:|",
         ]
     )
-    # Second table: the paired differences with their 95% intervals. "wins" counts for how many
-    # seeds self-attention had the lower average error.
+    # Second table: the paired differences with their 95% intervals.
     for key in PAIRED_METRICS:
-        values = differences[key]
-        delta, low, high = paired_interval(values)
-        wins = int((values.mean(axis=1) < 0).sum())
-        lines.append(
-            f"| {METRICS[key]} | {delta:+.8f} | [{low:+.8f}, {high:+.8f}] | {wins} of {len(seeds)} |"
-        )
+        delta, low, high = paired_interval(differences[key])
+        lines.append(f"| {METRICS[key]} | {delta:+.8f} | [{low:+.8f}, {high:+.8f}] |")
     # Third table: the difference for each seed separately.
-    lines.extend(["", "| Seed | Δ Cp MAE | Δ Cf MAE | Δ Cd MAE |", "|---:|---:|---:|---:|"])
+    lines.extend(["", "| Seed | Δ Cp MAE | Δ Cf MAE | Δ Cl MAE | Δ Cd MAE |", "|---:|---:|---:|---:|---:|"])
     for index, seed in enumerate(seeds):
         deltas = " | ".join(f"{differences[key][index].mean():+.8f}" for key in PAIRED_METRICS)
         lines.append(f"| {seed} | {deltas} |")

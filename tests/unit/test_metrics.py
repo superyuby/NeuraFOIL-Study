@@ -28,7 +28,8 @@ class MetricsTest(unittest.TestCase):
 
     def test_physical_errors_preserve_case_order_and_exclude_boundary_angles(self) -> None:
         metrics, per_case = error_metrics(self.predictions, self.cases)
-        # The drag errors are the second column of "coeffs" without their signs.
+        # The lift and drag errors are the two columns of "coeffs" without their signs.
+        np.testing.assert_array_equal(per_case["cl"], [1, 3, 0, 2, 4])
         np.testing.assert_array_equal(per_case["cd"], [2, 5, 6, 1, 4])
         self.assertAlmostEqual(metrics["cl"], 2)
         self.assertAlmostEqual(metrics["cd"], 3.6)

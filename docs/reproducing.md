@@ -209,11 +209,12 @@ After all fits finish, the [report writer](../neurafoil/report.py) produces the 
 | `val.csv` | `test.csv` | One row per fitted model |
 | `val_cp.csv` | `test_cp.csv` | Change in mean absolute pressure error by case and seed |
 | `val_cf.csv` | `test_cf.csv` | Change in mean absolute shear error by case and seed |
+| `val_cl.csv` | `test_cl.csv` | Change in absolute Cl error by case and seed |
 | `val_cd.csv` | `test_cd.csv` | Change in absolute Cd error by case and seed |
 
 The per-model CSVs distinguish the best validation epoch from the total completed epochs. They include the loss identifier, four target scales, best validation loss and fingerprints of the weights, training data, scored split and source code used for training and evaluation. To check a validation row, substitute its four MAEs and scales into the training objective above. The result should match `best_val_loss` up to floating-point rounding. On resume, identical reports are preserved and missing files can be regenerated. A conflicting report stops publication for that split and leaves the existing files intact.
 
-For each case, the [estimator](../neurafoil/metrics.py) averages absolute errors over both surfaces and all stations for each field. It computes the paired error difference for Cp, Cf and Cd, averages across seeds within each case and resamples cases 5,000 times. Each interval describes variation across cases for the fitted models. It excludes retraining uncertainty and does not provide a simultaneous guarantee for multiple metrics. Report both field outcomes, even if they disagree. Three seeds offer limited precision on variation due to training randomness.
+For each case, the [estimator](../neurafoil/metrics.py) averages absolute errors over both surfaces and all stations for each field. It computes the paired error difference for Cp, Cf, Cl and Cd, averages across seeds within each case and resamples cases 5,000 times. Each interval describes variation across cases for the fitted models. It excludes retraining uncertainty and does not provide a simultaneous guarantee for multiple metrics. Report both field outcomes, even if they disagree. Three seeds offer limited precision on variation due to training randomness.
 
 The leading-edge error compares predicted and true minimum Cp for each surface separately over the first 10% of the nose-to-tail interval, then averages the absolute errors. It measures peak magnitude, not location. Additional outcomes include Cl and Cd MAE, the 95th percentile of absolute Cd error and mean absolute Cd error above 12.5° absolute incidence when available.
 

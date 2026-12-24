@@ -22,6 +22,7 @@ class ReportTest(unittest.TestCase):
         self.differences = {
             "cp": np.array([[-1.0, 0.0], [-1.0, -1.0]]),
             "cf": np.array([[0.5, 0.0], [0.0, 0.5]]),
+            "cl": np.array([[-3.0, -1.0], [0.5, 0.5]]),
             "cd": np.array([[-3.0, 1.0], [1.0, -1.0]]),
         }
         self.rows: list[dict[str, str | int | float]] = [
@@ -32,18 +33,18 @@ class ReportTest(unittest.TestCase):
                 "grid": "chebyshev",
                 "geometry_stats": "symmetric",
                 "cd": cd,
-                "cl": 0.0,
+                "cl": cl,
                 "cp": cp,
                 "cf": cf,
-                "cp_peak": 1.5,
+                "cp_peak": 0.0,
                 "cd_p95": 4.0,
                 "cd_high": 2.0,
             }
-            for seed, variant, cp, cf, cd in [
-                (43, "cnn", 2, 0.5, 3),
-                (43, "self_attention", 1.5, 0.75, 2),
-                (42, "cnn", 2, 0.5, 2),
-                (42, "self_attention", 1, 0.75, 2),
+            for seed, variant, cp, cf, cl, cd in [
+                (43, "cnn", 2, 0.5, 4, 3),
+                (43, "self_attention", 1.5, 0.75, 2, 2),
+                (42, "cnn", 2, 0.5, 4, 2),
+                (42, "self_attention", 1, 0.75, 4.5, 2),
             ]
         ]
 
@@ -63,14 +64,24 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(actual, [{k: str(v) for k, v in row.items()} for row in self.rows])
         report = (self.folder / "test.md").read_text(encoding="utf-8")
         self.assertIn("[-1.00000000, +0.00000000]", report)
-        self.assertIn("| Cp MAE | -0.75000000 | [-1.00000000, -0.50000000] | 2 of 2 |", report)
-        self.assertIn("| Cf MAE | +0.25000000 | [+0.25000000, +0.25000000] | 0 of 2 |", report)
-        self.assertIn("| 43 | -0.50000000 | +0.25000000 | -1.00000000 |", report)
+        self.assertIn("| Cp MAE | -0.75000000 | [-1.00000000, -0.50000000] |", report)
+        self.assertIn("| Cf MAE | +0.25000000 | [+0.25000000, +0.25000000] |", report)
+        self.assertIn("| 43 | -0.50000000 | +0.25000000 | -2.00000000 | -1.00000000 |", report)
         self.assertIn("minimum Cp over ξ ≤ 0.10", report)
         self.assertNotIn("Sensitivity", report)
-        self.assertIn("| Cd MAE | 2.50000000 | 2.00000000 | -20.00% |", report)
+        self.assertIn("| Cd MAE | 2.50000000 | 2.00000000 | -20.00% | 1 of 2 |", report)
         self.assertIn("12.5°", report)
         self.assertIn("n/a", report)
+
+    def test_report_shows_when_one_seed_causes_an_improvement(self) -> None:
+        # Lift gets better for seed 43 and worse for seed 42. The mean and the interval alone look
+        # like a clear improvement.
+        write_comparison(self.folder, "test", self.rows, self.differences, self.names)
+        report = (self.folder / "test.md").read_text(encoding="utf-8")
+        self.assertIn("| Cl MAE | 4.00000000 | 3.25000000 | -18.75% | 1 of 2 |", report)
+        self.assertIn("| Cl MAE | -0.75000000 | [-1.25000000, -0.25000000] |", report)
+        self.assertIn("| Seed | Δ Cp MAE | Δ Cf MAE | Δ Cl MAE | Δ Cd MAE |", report)
+        self.assertIn("| 42 | -1.00000000 | +0.25000000 | +0.50000000 | +0.00000000 |", report)
 
     def test_identical_reruns_preserve_both_splits(self) -> None:
         # Writing the same report twice must change nothing, and must not touch the report of the
@@ -83,7 +94,8 @@ class ReportTest(unittest.TestCase):
         write_comparison(self.folder, "val", self.rows, self.differences, self.names)
         first = {p.name: p.read_bytes() for p in self.folder.iterdir()}
         self.assertEqual(
-            set(first), {"val.md", "val.csv", "val_cp.csv", "val_cf.csv", "val_cd.csv", "test.md"}
+            set(first),
+            {"val.md", "val.csv", "val_cp.csv", "val_cf.csv", "val_cl.csv", "val_cd.csv", "test.md"},
         )
         self.assertEqual(first["test.md"], b"unchanged")
         self.assertNotIn("12.5°", first["val.md"].decode())

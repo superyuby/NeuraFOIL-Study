@@ -17,7 +17,7 @@ Row = dict[str, str | int | float]
 # One array of errors per quantity, with one number per airfoil.
 ErrorArrays = dict[str, NDArray[np.float64]]
 # The quantities for which we compare the two models airfoil by airfoil.
-PAIRED_METRICS = ("cp", "cf", "cd")
+PAIRED_METRICS = ("cp", "cf", "cl", "cd")
 
 
 def error_metrics(
@@ -36,7 +36,7 @@ def error_metrics(
 
     Returns:
         Two dictionaries. The first has one number per metric for the whole split. The second has
-        one absolute Cp, Cf and Cd error per airfoil, which we need later to compare two models
+        one absolute Cp, Cf, Cl and Cd error per airfoil, which we need later to compare two models
         case by case.
 
     Raises:
@@ -71,7 +71,12 @@ def error_metrics(
     cl, cd = errors["coeffs"].T
     # axis=(1, 2) averages over surfaces and stations but keeps the cases apart. The result has
     # one number per airfoil.
-    per_case = {"cp": errors["cp"].mean(axis=(1, 2)), "cf": errors["cf"].mean(axis=(1, 2)), "cd": cd}
+    per_case = {
+        "cp": errors["cp"].mean(axis=(1, 2)),
+        "cf": errors["cf"].mean(axis=(1, 2)),
+        "cl": cl,
+        "cd": cd,
+    }
     # The suction peak is the lowest Cp near the nose. It matters a lot for lift. "leading" is a
     # True/False mask that selects the stations in the first 10%.
     leading = x <= 0.1

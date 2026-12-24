@@ -60,7 +60,7 @@ class TrainingTest(unittest.TestCase):
                 self.assertTrue((output / f"{name}_42.pt").is_file())
             for split in ("val", "test"):
                 self.assertTrue((output / f"{split}.md").is_file())
-                for key in ("cp", "cf", "cd"):
+                for key in ("cp", "cf", "cl", "cd"):
                     self.assertTrue((output / f"{split}_{key}.csv").is_file())
                 with (output / f"{split}.csv").open(newline="", encoding="utf-8") as stream:
                     rows = list(csv.DictReader(stream))
