@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ import numpy as np
 from neurafoil.data.grid import CHEBYSHEV, UNIFORM, chebyshev_grid, physical_stations, validate_grid
 from neurafoil.data.io import read_cases, read_manifest
 from neurafoil.data.naca import generate_naca_geometry, generate_naca_sample
+from neurafoil.data.openfoam import WallFields
+from neurafoil.data.preprocessing import prepare_case
 
 
 # Tests for the 200 stations and for the airfoil shapes drawn from a NACA code.
@@ -107,6 +110,79 @@ class GridTest(unittest.TestCase):
         # The second station is still upstream of x/c = 0 on both branches.
         self.assertGreater(lower[1], 0)
         self.assertLess(lower[1], lower[0])
+
+
+# Tests for the step from simulation points to our 200 stations.
+class SamplingTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # A tiny fake simulation with only four wall faces, two per surface.
+        #
+        # Deliberately interleave the surfaces and reverse their point orders.
+        centers = np.array([[1, 0, 0], [0, -0.1, 0], [0, 0.1, 0], [1, 0, 0]], dtype=np.float32)
+        areas = np.array([[0, -1, 0], [0, 1, 0], [0, -1, 0], [0, 1, 0]], dtype=np.float32)
+        pressure = np.array([4, 8, 2, 6], dtype=np.float32)
+        shear = np.array([[0, 2, 0], [0, -2, 0], [0, 2, 0], [0, -2, 0]], dtype=np.float32)
+        self.wall = WallFields(centers, areas, pressure, shear, 0.4, 0.012)
+
+    def test_linear_fields_and_signed_friction(self) -> None:
+        # With two points per surface, the values in between must lie on a straight line.
+        #
+        # U = 2 gives q = 2. At 30 degrees, the y component contributes one half.
+        result = prepare_case("airFoil2D_SST_2_30_fixture", self.wall)
+        np.testing.assert_allclose(result["cp"][0], 1 + CHEBYSHEV)
+        np.testing.assert_allclose(result["cp"][1], 4 - CHEBYSHEV)
+        np.testing.assert_allclose(result["cf"][0], -0.5)
+        np.testing.assert_allclose(result["cf"][1], 0.5)
+        np.testing.assert_allclose(result["coeffs"], [0.4, 0.012])
+        self.assertTrue(all(x.dtype == np.float32 for x in result.values()))
+
+    def test_rejects_missing_branch_or_nonfinite_pressure(self) -> None:
+        # The first input has no lower surface, because all area arrows point the same way. The
+        # second one has pressure values that are not numbers.
+        for bad in (
+            replace(self.wall, area_vectors=abs(self.wall.area_vectors)),
+            replace(self.wall, pressure=np.full(4, np.nan, dtype=np.float32)),
+        ):
+            with self.assertRaises(ValueError):
+                prepare_case("airFoil2D_SST_2_0_fixture", bad)
+
+    def test_both_surfaces_must_cover_the_actual_nose_and_unit_trailing_edge(self) -> None:
+        # Input order is upper tail, lower nose, upper nose, lower tail.
+        for x in ([1, 0, -0.005, 1], [2, 0, 0, 2], [1, 0, 0, 0.99], [1, 0.1, 0.1, 1]):
+            centers = self.wall.centers.copy()
+            centers[:, 0] = x
+            with self.subTest(x=x), self.assertRaisesRegex(ValueError, "edge"):
+                prepare_case("airFoil2D_SST_2_0_fixture", replace(self.wall, centers=centers))
+
+    def test_rejects_unclassified_faces_before_computing_the_nose(self) -> None:
+        # A face with no area or a vertical face could belong to either surface.
+        for area, reason in (([0, 0, 0], "zero-area"), ([1, 0, 0], "vertical")):
+            wall = replace(
+                self.wall,
+                centers=np.vstack([self.wall.centers, [-0.1, 0, 0]]),
+                area_vectors=np.vstack([self.wall.area_vectors, area]),
+                pressure=np.append(self.wall.pressure, 1),
+                shear=np.vstack([self.wall.shear, [0, 0, 0]]),
+            )
+            with self.subTest(area=area), self.assertRaisesRegex(ValueError, reason):
+                prepare_case("airFoil2D_SST_2_0_fixture", wall)
+
+    def test_cambered_nose_preserves_the_upstream_suction_peak(self) -> None:
+        # Move the nose to x = -0.005 and give it a strong suction. The first station must keep
+        # that value.
+        centers = self.wall.centers.copy()
+        centers[1:3, 0] = -0.005
+        centers[[0, 3], 1] = [0.12, -0.12]
+        # Tiny differences between the nearest face centres can reverse their order.
+        centers[1:3, 1] = [0.00201, 0.002]
+        pressure = self.wall.pressure.copy()
+        pressure[2] = -20
+        wall = replace(self.wall, centers=centers, pressure=pressure)
+        case = prepare_case("airFoil2D_SST_2_0_fixture", wall)
+        self.assertAlmostEqual(float(case["x_le"]), -0.005)
+        self.assertEqual(float(case["cp"][0, 0]), -10)
+        self.assertEqual(case["airfoil_y"][0, 0], case["airfoil_y"][1, 0])
+        self.assertTrue(np.all(case["airfoil_y"][0] >= case["airfoil_y"][1]))
 
 
 # Tests for loading prepared cases and for refusing damaged ones.

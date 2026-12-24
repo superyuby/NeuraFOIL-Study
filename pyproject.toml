@@ -17,6 +17,9 @@ dependencies = [
 cache = ["pydantic>=2,<3"]
 plot = ["matplotlib"]
 
+[project.scripts]
+neurafoil-preprocess = "neurafoil.cli.preprocess:main"
+
 [dependency-groups]
 dev = [
     "build>=1.2,<2",
@@ -44,7 +47,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.setuptools]
-packages = ["neurafoil", "neurafoil.data"]
+packages = ["neurafoil", "neurafoil.cli", "neurafoil.data"]
 
 [tool.setuptools.package-data]
 "neurafoil" = ["py.typed"]
@@ -58,6 +61,6 @@ extend-select = ["I", "B", "UP"]
 
 [tool.mypy]
 python_version = "3.10"
-files = ["neurafoil", "tests"]
+files = ["neurafoil", "tests", "preprocess.py"]
 strict = true
 untyped_calls_exclude = ["torch"]
