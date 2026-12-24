@@ -44,7 +44,7 @@ url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
 [tool.setuptools]
-packages = ["neurafoil"]
+packages = ["neurafoil", "neurafoil.data"]
 
 [tool.setuptools.package-data]
 "neurafoil" = ["py.typed"]
