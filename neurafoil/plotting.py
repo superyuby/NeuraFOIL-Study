@@ -211,8 +211,14 @@ def _attention_map(ax: Axes, x: np.ndarray, maps: np.ndarray) -> None:
     """
     if maps.ndim != 3 or not len(maps) or maps.shape[1:] != (len(x), len(x)):
         raise ValueError("Expected attention maps with shape [heads, target stations, source stations]")
+    weights = maps.mean(axis=0)
+    # A few tiny cells at the nose and the tail are far brighter than the rest. If the colors went up
+    # to the maximum, almost the whole map would be dark.
+    limit = np.percentile(weights, 98)
     # A regular image grid would place the clustered Chebyshev stations at equal intervals.
-    mesh = ax.pcolormesh(x, x, maps.mean(axis=0), shading="nearest", cmap="viridis", vmin=0, rasterized=True)
+    mesh = ax.pcolormesh(
+        x, x, weights, shading="nearest", cmap="viridis", vmin=0, vmax=limit, rasterized=True
+    )
     ax.set_aspect("equal")
     ax.set_xlim(x[0], x[-1])
     ax.set_ylim(x[0], x[-1])
@@ -227,7 +233,7 @@ def _attention_map(ax: Axes, x: np.ndarray, maps: np.ndarray) -> None:
         pad=10,
     )
     ax.tick_params(colors=NAVY, length=0, pad=5, labelsize=9)
-    scale = ax.figure.colorbar(mesh, ax=ax, fraction=0.046, pad=0.045)
+    scale = ax.figure.colorbar(mesh, ax=ax, fraction=0.046, pad=0.045, extend="max")
     scale.set_label("Attention weight", color=NAVY)
     scale.ax.tick_params(colors=NAVY, labelsize=9)
     scale.outline.set_visible(False)

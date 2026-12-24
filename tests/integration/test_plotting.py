@@ -103,6 +103,17 @@ class PlottingTest(unittest.TestCase):
         self.assertIn("Drag-direction wall shear", svg)
         self.assertNotIn("self-attention", svg)
 
+    def test_one_high_weight_does_not_darken_the_attention_map(self) -> None:
+        from matplotlib.figure import Figure
+
+        from neurafoil import plotting
+
+        maps = np.full((4, len(CHEBYSHEV), len(CHEBYSHEV)), 0.005)
+        maps[:, 0, 0] = 1
+        ax = Figure().add_subplot()
+        plotting._attention_map(ax, CHEBYSHEV, maps)
+        self.assertEqual(ax.collections[0].get_clim(), (0, 0.005))
+
     def test_prediction_heatmap_preserves_targets_and_sources(self) -> None:
         # Draw a known attention map and check that its rows and columns were not swapped.
         from neurafoil import plotting
