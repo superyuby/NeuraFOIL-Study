@@ -1,0 +1,98 @@
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lockfile, pre-commit and packaging
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          python-version: "3.12"
+          activate-environment: true
+          enable-cache: true
+      - run: uv lock --check
+      - run: uv sync --locked --only-group dev
+      - run: pre-commit run --all-files --show-diff-on-failure
+      - name: Build the source distribution and a wheel from it
+        run: python -m build
+
+  test:
+    name: ${{ matrix.installer }} / ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12"]
+        installer: [uv]
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+            installer: uv
+          - os: ubuntu-latest
+            python: "3.12"
+            installer: pip
+    env:
+      MPLBACKEND: Agg
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: matrix.installer == 'uv'
+        with:
+          version: "0.14.0"
+          python-version: ${{ matrix.python }}
+          activate-environment: true
+          enable-cache: true
+      - name: Install locked dependencies and the package
+        if: matrix.installer == 'uv'
+        run: |
+          uv sync --locked --all-extras --no-editable
+          uv pip check
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.installer == 'pip'
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Resolve independently with pip on Linux
+        if: matrix.installer == 'pip'
+        run: |
+          python -m pip install "pip>=25.1"
+          python -m pip install "torch>=2.6" --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install ".[cache,plot]" --group dev
+          python -m pip check
+
+      - name: Run unit and integration tests
+        run: python -m unittest discover -s tests -v
+      - name: Check the installed commands outside the checkout
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          neurafoil-preprocess --help
+          neurafoil-train --help
+          neurafoil-study --help
+          neurafoil-compare --help
+          neurafoil-plot sampling --out "sampling example.svg"
+          neurafoil-predict --help
+      - name: Check types with the full package installed
+        if: matrix.installer == 'uv' && runner.os == 'Linux' && matrix.python == '3.12'
+        run: uv run --locked --all-extras --group dev --no-editable python -m mypy
