@@ -303,7 +303,7 @@ def build_flow_params(aoa_deg: float, re: float) -> FloatArray:
     return np.array([np.sin(aoa_rad), np.cos(aoa_rad), re_norm], dtype=np.float32)
 
 
-def _model_ordinates(stations: FloatArray, airfoil_y: FloatArray) -> FloatArray:
+def model_ordinates(stations: FloatArray, airfoil_y: FloatArray) -> FloatArray:
     """Extend the estimated final wall-face height to the edge, as in CFD preprocessing.
 
     In the training data, the last known point of each surface is the center of the last wall
@@ -357,6 +357,6 @@ def generate_naca_sample(
     stations = physical_stations(geometry["station_grid"], geometry["x_le"])
     return {
         **geometry,
-        "airfoil_y": _model_ordinates(stations, geometry["airfoil_y"]),
+        "airfoil_y": model_ordinates(stations, geometry["airfoil_y"]),
         "flow_params": build_flow_params(aoa_deg, re),
     }

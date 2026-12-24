@@ -10,9 +10,9 @@ import numpy as np
 from neurafoil.cli import INPUT_ERRORS, check_output, print_message
 from neurafoil.cli.plot import check_plot_output
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
-from neurafoil.data.grid import CHEBYSHEV
+from neurafoil.data.grid import CHEBYSHEV, physical_stations
 from neurafoil.data.io import read_case
-from neurafoil.data.naca import generate_naca_sample
+from neurafoil.data.naca import generate_naca_sample, model_ordinates
 from neurafoil.paths import DEFAULT_WEIGHTS, checkpoint_path, variant_name
 from neurafoil.provenance import validate_seeds
 
@@ -82,6 +82,12 @@ def _run(args: argparse.Namespace) -> None:
         if args.aoa is not None or args.re is not None:
             raise ValueError("--input already contains the flow conditions")
         sample = read_case(args.input, fields=("airfoil_y", "flow_params"))
+        # Both surfaces of a prepared airfoil end flat, with a tiny gap between them. Convert any other
+        # outline as for a NACA code: with a closed tail, the pressure error is up to 13 times larger.
+        heights = sample["airfoil_y"]
+        if not np.array_equal(heights[:, -1], heights[:, -2]):
+            stations = physical_stations(sample["station_grid"], sample["x_le"])
+            sample["airfoil_y"] = model_ordinates(stations, heights)
         title = args.input.stem
     else:
         # The defaults are filled in here and not in the option itself. This way, we can tell

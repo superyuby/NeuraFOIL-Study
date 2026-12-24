@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import numpy as np
@@ -16,7 +17,7 @@ from neurafoil import evaluation, inference, training
 from neurafoil.cli import predict
 from neurafoil.data.grid import CHEBYSHEV
 from neurafoil.data.io import read_cases
-from neurafoil.data.naca import generate_naca_sample
+from neurafoil.data.naca import generate_naca_geometry, generate_naca_sample
 from tests.fixtures import write_fixture, write_training_cases
 
 
@@ -97,6 +98,15 @@ class PredictionTest(unittest.TestCase):
                 for field in ("cp", "cf", "coeffs"):
                     key = f"{name}_{field}"
                     np.testing.assert_allclose(saved[key], original[key])
+
+    def test_closed_tail_from_a_file_gives_the_same_input_as_the_naca_code(self) -> None:
+        expected = generate_naca_sample("2412", CHEBYSHEV, 5, 3e6)
+        arrays: dict[str, Any] = {**expected, **generate_naca_geometry("2412", CHEBYSHEV)}
+        closed, output = self.folder / "closed.npz", self.folder / "converted.npz"
+        np.savez(closed, **arrays)
+        predict.main(["--weights", str(self.folder), "--input", str(closed), "--save", str(output)])
+        with np.load(output) as saved:
+            np.testing.assert_array_equal(saved["airfoil_y"], expected["airfoil_y"])
 
     def test_cases_outside_the_training_range_give_a_warning(self) -> None:
         # The limits themselves are fine. A saved case must also give the warning when it is reused.
