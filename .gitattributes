@@ -1,0 +1,11 @@
+* text=auto
+*.py text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.csv text eol=lf
+*.pt binary
+*.png binary
+*.npz binary
+
+/uv.lock text eol=lf linguist-generated=true

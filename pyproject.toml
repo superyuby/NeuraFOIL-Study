@@ -1,0 +1,63 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neurafoil-attention-study"
+version = "0.4.0"
+description = "AirfRANS preprocessing and a paired study of convolutional encoders with and without self-attention"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "torch>=2.6",
+]
+
+[project.optional-dependencies]
+cache = ["pydantic>=2,<3"]
+plot = ["matplotlib"]
+
+[dependency-groups]
+dev = [
+    "build>=1.2,<2",
+    "mypy==2.4.1",
+    "pre-commit==4.7.0",
+    "ruff==0.17.6",
+]
+
+# Keep the study usable on Python 3.10. Contributors opt into the tools with --group dev.
+[tool.uv]
+default-groups = []
+
+[tool.uv.dependency-groups]
+dev = { requires-python = ">=3.12" }
+
+# Only PyTorch uses this index. Other dependencies still come from PyPI.
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.setuptools]
+packages = ["neurafoil"]
+
+[tool.setuptools.package-data]
+"neurafoil" = ["py.typed"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+
+[tool.ruff.lint]
+extend-select = ["I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["neurafoil", "tests"]
+strict = true
+untyped_calls_exclude = ["torch"]
