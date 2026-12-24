@@ -1,4 +1,7 @@
 minimum_pre_commit_version: "4.4.0"
+default_install_hook_types: [pre-commit, commit-msg]
+# Without this, the file hooks would also run on the commit message.
+default_stages: [pre-commit]
 
 repos:
   - repo: local
@@ -35,3 +38,9 @@ repos:
         entry: ruff format --check --force-exclude
         types_or: [python, pyi]
         require_serial: true
+
+      - id: commit-message
+        name: Commit message format
+        language: unsupported
+        entry: cz check --allow-abort --commit-msg-file
+        stages: [commit-msg]
