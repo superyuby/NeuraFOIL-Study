@@ -1,108 +1,196 @@
-# NeuraFOIL · ¿Qué aporta la atención?
+# NeuraFOIL · Does self-attention improve airfoil predictions?
 
-Una ResNet 1D predice la sustentación (Cl), la resistencia (Cd), la distribución de presión (Cp) y la fricción proyectada sobre el flujo (Cf) de un perfil alar. **El experimento cambia una sola operación** en el cabezal de Cl y Cd. Compara dar el mismo peso a las 200 posiciones de la cuerda con aprender cuánto pesa cada una.
+Imagine changing the nose of a wing section slightly. Could a neural network use that change to predict the pressure near the tail more accurately?
 
-Con tres semillas, la atención redujo un **2,68 %** el error medio de Cd en prueba y lo aumentó un **2,36 %** en validación. La diferencia es pequeña y los intervalos incluyen el cero. Se conserva el promedio como opción por defecto.
+NeuraFOIL compares a convolutional neural network (CNN) with a version that adds self-attention. Both learn from the same [AirfRANS simulations](#dataset-attribution).
 
-## Probar la red
+- **Inputs** are the airfoil shape, angle of attack and Reynolds number.
+- **Surface predictions** give pressure (Cp) and wall shear in the freestream direction (Cf) along the upper and lower surfaces.
+- **Whole-airfoil predictions** give one lift coefficient (Cl) and one drag coefficient (Cd).
 
-Se incluyen dos modelos de PyTorch ya entrenados con la semilla 42. Para predecir basta con Python 3.10 o posterior, NumPy y PyTorch. Desde el directorio del repositorio, crea el entorno si aún no tienes uno.
+A *station* is a position along the chord, the line from nose to tail. Pick the marked point about 85% of the way along the chord. The colored ticks show which input stations can influence the surface prediction there.
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-python predict.py --both --naca 2412 --aoa 5 --re 3000000
+![On NACA 2412 the CNN can use 33 stations around the target. Self-attention can also use the nose, across all 200 stations.](docs/figures/attention.svg)
+
+| Model | How it predicts at the marked point | Trainable parameters |
+|---|---|---:|
+| CNN | Convolutions combine the target with up to 16 stations on either side. | 462,454 |
+| CNN + self-attention | One additional four-head block lets each station draw information from all 200. | 528,758 |
+
+This comparison holds at inference with the flow and grid fixed. Both models already average features over the whole airfoil for lift and drag. The [experiment](docs/reproducing.md#model-and-experiment) asks whether the extra connections improve **surface accuracy** on unseen cases. The additional block also increases the parameter count.
+
+**Start small.** You can [draw the grid](#1-draw-the-grid) and [test both models](#2-try-both-models) without downloading any data. For the real experiment, [prepare AirfRANS](#3-prepare-airfrans) and [run one epoch](#4-run-one-epoch) before [starting the full study](#5-run-the-full-study). The repository includes example input plots. Training produces the weights and scores.
+
+## Setup
+
+Start in the repository root. Use **Python 3.12** for the examples and development. The package supports Python 3.10 and later with compatible dependencies.
+
+Choose **one** setup in a fresh environment. Keep any environment used for ongoing training separate because `uv sync` can remove packages outside the selected set.
+
+### Option A · Reproduce the locked environment with uv
+
+[Install uv](https://docs.astral.sh/uv/getting-started/installation/) once. CI uses uv 0.14.0. Run the command below to create `.venv`, install NeuraFOIL and enable plotting and the optional wall cache.
+
+```sh
+uv sync --locked --python 3.12 --all-extras
 ```
 
-| Opción | Agregación | Parámetros | Cl del ejemplo | Cd del ejemplo |
-|---|---|---:|---:|---:|
-| `--no-attention` | Media aritmética | 462.454 | 0,712548 | 0,0111292 |
-| `--attention` | Suma con pesos aprendidos | 462.582 | 0,727389 | 0,0107060 |
-| `--both` | Ejecuta los dos modelos por separado | | | |
+| File | What it tells you |
+|---|---|
+| [pyproject.toml](pyproject.toml) | Which dependencies are allowed. For example, the project accepts NumPy 1.24 or newer. |
+| [uv.lock](uv.lock) | Which versions uv selected, including indirect dependencies and file hashes. For Python 3.12, this lock selects NumPy 2.5.5. |
 
-Cada opción carga los pesos que corresponden a su entrenamiento. Estos valores son predicciones para un ejemplo sin referencia CFD. Un Cd predicho menor no implica un error menor.
+`--locked` stops if the lockfile needs an update. Linux uses CPU PyTorch. macOS and Windows use PyPI. For NVIDIA GPU training, follow the pip option with a CUDA build of PyTorch.
 
-![Pesos sobre la cuerda y predicciones de presión y fricción para NACA 2412](results/prediction.png)
+Activate the environment for this terminal, then [draw the grid](#1-draw-the-grid).
 
-Arriba, el valor 1 representa un peso de 1/200. En este ejemplo, la red reduce la contribución de las últimas posiciones del perfil. Es una descripción de cómo agrega características internas. Por sí sola no identifica la causa física del drag.
+| Shell | Activate |
+|---|---|
+| macOS or Linux | `source .venv/bin/activate` |
+| Windows PowerShell | `.\.venv\Scripts\Activate.ps1` |
 
-```bash
-python -m pip install matplotlib
-python predict.py --both --plot runs/perfil.png --save runs/perfil.npz
-```
+You can also skip activation after the sync and use `uv run --no-sync` before each command.
 
-El archivo NPZ contiene la geometría, los parámetros de flujo y los campos `cp`, `cf`, `coeffs` y `weights` con prefijo `mean_` o `attention_`. También puedes usar `--input caso.npz` en lugar de un NACA. El archivo debe incluir `airfoil_y`, `flow_params` y `cp_x` con el formato descrito más abajo.
+### Option B · Use pip
 
-## Qué cambia en el modelo
+Pip resolves compatible versions directly from `pyproject.toml` and ignores `uv.lock`. You can use this option without installing uv.
 
-En [model.py](model.py), `AirfoilCpNet(attention=False)` y `AirfoilCpNet(attention=True)` comparten tres etapas de 48, 96 y 128 canales. FiLM condiciona las características con el ángulo de ataque y Reynolds. Los cabezales de Cp y Cf conservan la resolución espacial. El cabezal de coeficientes recibe un resumen de 128 valores junto a las tres condiciones de flujo.
-
-Para cada columna de características $h_i$, la variante de atención calcula una puntuación con una consulta aprendida $q$. El *softmax* normaliza las puntuaciones sobre la cuerda.
-
-$$
-z_{\mathrm{media}}=\frac{1}{200}\sum_i h_i,
-\qquad
-z_{\mathrm{att}}=\sum_i \frac{\exp(q^\top h_i)}{\sum_j \exp(q^\top h_j)}h_i
-$$
-
-Los 128 valores de la consulta empiezan en cero. Con la misma semilla, las capas compartidas son idénticas y las dos redes parten del promedio uniforme. La atención se limita a la agregación final. Los campos Cp y Cf pueden variar tras entrenar porque los tres cabezales comparten el codificador.
-
-Como antecedentes, [Ilse et al.](https://proceedings.mlr.press/v80/ilse18a.html) estudian la agregación por atención y [Lee et al.](https://proceedings.mlr.press/v97/lee19d.html) usan consultas aprendidas. Aquí usamos una sola consulta sobre las columnas de la ResNet, sin autoatención entre pares de posiciones.
-
-## Entrenar y evaluar
-
-[train.py](train.py) acepta las mismas opciones que la predicción. Para entrenar una pareja con una sola semilla, elige dos comandos separados o una ejecución con `--both`.
-
-```bash
-python train.py --no-attention --out runs/individual
-python train.py --attention --out runs/individual
-python predict.py --both --weights runs/individual --seed 42
-```
-
-Para repetir los seis entrenamientos del estudio, usa un directorio de salida nuevo. En Apple Silicon usamos `mps`. También se admiten `cpu` y `cuda`.
-
-```bash
-python train.py --both --seeds 42 43 44 --epochs 100 --batch 64 --device mps --out runs/replica
-python compare.py --weights runs/replica --seeds 42 43 44 --split val
-python compare.py --weights runs/replica --seeds 42 43 44 --split test --csv runs/replica/test.csv
-```
-
-Cada entrenamiento reinicia la semilla, usa AdamW con tasa inicial 0,0008, decaimiento de pesos 0,0005 y calendario coseno hasta 0,000001. Se reflejan aleatoriamente los perfiles durante el entrenamiento. La función objetivo combina el error relativo de Cp, sus diferencias entre estaciones, Cf, el error cuadrático de Cl y Cd normalizados y una aproximación física de Cl a partir de Cp. Se conserva el mínimo de la pérdida de validación por ejecución. Las pruebas se evalúan después de fijar los modelos.
-
-### Datos necesarios
-
-Los datos de entrenamiento se mantienen fuera de Git. [data.py](data.py) lee `data/` o el directorio indicado con `--data`. Este contiene un archivo `manifest.json` con tres listas disjuntas de nombres sin extensión, `full_train`, `full_val` y `full_test`. Para cada nombre debe existir un archivo NPZ con estas matrices de tipo `float32`.
-
-| Campo | Forma | Contenido |
+| Shell | Create the environment | Activate it |
 |---|---|---|
-| `cp_x` | 200 | `np.linspace(0, 1, 200, dtype=np.float32)` |
-| `airfoil_y` | 2 × 200 | Ordenadas en unidades de cuerda, extradós e intradós |
-| `flow_params` | 3 | Seno y coseno de la incidencia y (Re − 2 000 000) / 4 000 000 |
-| `cp`, `cf` | 2 × 200 cada una | Presión y fricción firmada en la dirección del flujo |
-| `coeffs` | 2 | Cl y Cd en ese orden |
+| macOS or Linux | `python3.12 -m venv .venv` | `source .venv/bin/activate` |
+| Windows PowerShell | `py -3.12 -m venv .venv` | `.\.venv\Scripts\Activate.ps1` |
 
-Solo los casos de entrenamiento determinan las estadísticas de normalización. Los modelos incluidos permiten predecir sin descargar los datos. Las pruebas automáticas ejercitan además los dos entrenamientos con datos sintéticos.
+If you need a specific CPU or CUDA build, install [PyTorch for your machine](https://pytorch.org/get-started/locally/) now. Then install NeuraFOIL.
 
-```bash
-python -m unittest discover -s tests -v
+```sh
+python -m pip install ".[cache,plot]"
 ```
 
-## Resultados del estudio
+The core install, `python -m pip install .`, only requires NumPy and PyTorch. The `plot` extra adds Matplotlib for figures and `cache` adds Pydantic for optional cached wall fields.
 
-Se usaron 1.000 simulaciones de OpenFOAM con 720 casos para entrenar, 80 para validar y 200 para evaluar. Cada cifra es la media de los errores absolutos medios de las tres semillas. Un cambio negativo favorece a la atención.
+## 1. Draw the grid
 
-| Métrica | Media uniforme | Atención | Cambio |
-|---|---:|---:|---:|
-| Cd en validación | 0,00030031 | 0,00030740 | +2,36 % |
-| Cd en prueba | 0,00035082 | 0,00034140 | −2,68 % |
-| Cl en prueba | 0,021271 | 0,020517 | −3,54 % |
-| Cp en prueba | 0,033221 | 0,032951 | −0,81 % |
-| Cf en prueba | 0,00019069 | 0,00019412 | +1,80 % |
-| Cd en prueba por encima de 12,5° en magnitud | 0,00108764 | 0,00109972 | +1,11 % |
+Start with a NACA 2412 airfoil. Its shape comes from a formula, so you can run this step without downloading any data.
 
-En prueba, la diferencia media de error de Cd fue −0,00000942. El intervalo del 95 % al remuestrear los casos emparejados fue de −0,00002471 a +0,00000562. [compare.py](compare.py) promedia primero las diferencias por caso entre semillas y realiza 5.000 remuestreos. Esa incertidumbre es condicional a los seis modelos ya entrenados.
+```sh
+python plot.py sampling --naca 2412 --out runs/demo/sampling.png
+```
 
-Solo hay 16 casos de prueba de ángulo alto. Los 200 casos de prueba quedaron fuera de los seis entrenamientos y su selección de época, aunque se habían utilizado para validar una versión anterior de NeuraFOIL. Los resultados no establecen que la atención generalice mejor a familias de perfiles nuevas.
+Open `runs/demo/sampling.png`. Look at the first 5% of the chord in the lower-left panel. Both grids have 200 stations per surface. The Chebyshev–Lobatto grid places **29** near the nose where the uniform grid places **10**. The lower-right panel shows the trade-off. Stations are farther apart near the middle.
 
-[Validación por semilla](results/val.csv) · [Prueba por semilla](results/test.csv) · Python 3.12.10, PyTorch 2.16.0 y NumPy 2.5.5 en macOS ARM64.
+![NACA 2412 with sampling stations, a close-up of the nose and the gap between adjacent stations](results/sampling.png)
+
+## 2. Try both models
+
+Run a miniature study on four synthetic cases. The test uses two cases for training, one for validation and one for testing.
+
+```sh
+python -m unittest -v tests.integration.test_training.TrainingTest.test_short_study_runs_the_full_pair_and_both_reports
+```
+
+Look for **OK**. The test trains both variants for one epoch, checks the reports and verifies that resuming skips completed fits. Its temporary files disappear when the test ends. You can stop here if you only wanted to check the installation.
+
+## 3. Prepare AirfRANS
+
+AirfRANS contains 1,000 computational fluid dynamics (CFD) simulations. If you already have `data/chebyshev-v2`, skip the conversion and run the check below.
+
+Otherwise, extract the [AirfRANS OpenFOAM archive](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset) and point `--source` to the directory containing `manifest.json` and the case folders. You can read the files without installing OpenFOAM.
+
+```sh
+python preprocess.py --source "../OF_dataset"
+```
+
+The converter saves one compressed file per simulation and a manifest in `data/chebyshev-v2`. Now check the plan without starting training.
+
+```sh
+python study.py --check
+```
+
+Look for `cnn` and `self_attention` and the following counts. The check reads training and validation arrays and verifies that the test files exist. The test targets stay unopened.
+
+| Split | Cases | Purpose |
+|---|---:|---|
+| Training | 720 | Learn the model weights. |
+| Validation | 80 | Select the best checkpoint for each fit. |
+| Test | 200 | Compare the finished models on held-out simulations. |
+
+Each point below is one simulation. Read the Reynolds number horizontally and angle of attack vertically. The symbols show which cases belong to each split.
+
+![Reynolds number and angle of attack for 1,000 AirfRANS cases, grouped by split](results/dataset.png)
+
+This example uses [cached wall fields](docs/reproducing.md#prepare-airfrans). To inspect your own split, run `python plot.py dataset --out runs/demo/dataset.png`. The [force reconstruction check](docs/reproducing.md#check-the-sampled-forces) measures how accurately the sampled fields recover the original CFD forces.
+
+## 4. Run one epoch
+
+An epoch is one pass through the training cases. For a short CPU trial, train both models with the same random seed (42). Then compare them on the validation cases.
+
+```sh
+python train.py --both --epochs 1 --out runs/smoke
+python compare.py --weights runs/smoke --split val
+```
+
+Use the same two checkpoints to predict the NACA 2412 case at 5° and a Reynolds number of three million.
+
+```sh
+python predict.py --both --weights runs/smoke --naca 2412 --aoa 5 --re 3000000 --plot runs/smoke/prediction.png
+```
+
+Open `runs/smoke/prediction.png` to compare the two sets of surface curves and inspect the attention map. One epoch checks the workflow. Use the full study to judge accuracy. When repeating the trial, choose a fresh `--out` folder and use that same path for `--weights`.
+
+## 5. Run the full study
+
+This is the long step. It trains **six models** for **5,500 epochs each**, pairing the two variants for seeds 42, 43 and 44.
+
+```sh
+python study.py
+```
+
+CPU is the default. For GPU training, add `--device mps` on a compatible Mac or `--device cuda` with CUDA-enabled PyTorch. After an interruption, repeat the same command with `--resume`. Use a new `--out` folder for a different plan. See [recovery and checkpoints](docs/reproducing.md#resume-an-interrupted-study).
+
+Both models use the same [scaled mean absolute error](docs/reproducing.md#training-objective). Cp and Cf each receive 40% of the training weight. Cl and Cd each receive 10%. Reports give errors in the original coefficient units.
+
+### Read the result
+
+1. Open `runs/self-attention/val.md`. The nose-change diagnostic checks whether the prediction near the tail responds to a small change near the nose.
+2. Open `runs/self-attention/test.md`. Read the Cp and Cf errors separately. The report subtracts **CNN error** from **CNN + self-attention error**, so a negative difference favors self-attention.
+3. Check the per-seed differences and [uncertainty intervals](docs/reproducing.md#read-the-reports). The intervals describe variation across cases. Three seeds give limited information about variation across training runs.
+
+For a new prediction with the full study's seed 42 pair, replace `--weights runs/smoke` with `--weights runs/self-attention` and choose a new plot filename. The [prediction guide](docs/reproducing.md#predict-on-another-machine) covers saved inputs, per-head attention maps and CPU timing.
+
+## Find the code
+
+| Task | Start here |
+|---|---|
+| Read OpenFOAM and sample each surface | [openfoam.py](neurafoil/data/openfoam.py), [preprocessing.py](neurafoil/data/preprocessing.py), [grid.py](neurafoil/data/grid.py) |
+| Check force reconstruction | [forces.py](neurafoil/data/forces.py) |
+| Build inputs and normalize the training split | [dataset.py](neurafoil/data/dataset.py), [normalization.py](neurafoil/data/normalization.py) |
+| Inspect the network and objective | [model.py](neurafoil/model.py), [training.py](neurafoil/training.py) |
+| Check long-range sensitivity | [diagnostics.py](neurafoil/diagnostics.py) |
+| Predict and compare | [inference.py](neurafoil/inference.py), [evaluation.py](neurafoil/evaluation.py), [metrics.py](neurafoil/metrics.py) |
+| Plot the grid, dataset and predictions | [plotting.py](neurafoil/plotting.py) |
+| Review numerical examples and end-to-end checks | [Unit tests](tests/unit), [Integration tests](tests/integration) |
+
+The six installed commands work outside the checkout. Run `neurafoil-preprocess`, `neurafoil-train`, `neurafoil-study`, `neurafoil-compare`, `neurafoil-predict` or `neurafoil-plot` with `--help` to see the options. Use `--no-self-attention` for the CNN, `--self-attention` for the augmented model or `--both` for a pair. The study defaults to both. Training and prediction default to the CNN.
+
+## Contributing
+
+Use Python 3.12 and include the development tools. Choose the command for your setup.
+
+| Installer | Editable install with both extras and development tools |
+|---|---|
+| uv | `uv sync --locked --python 3.12 --all-extras --group dev` |
+| pip 25.1 or later | `python -m pip install -e ".[cache,plot]" --group dev` |
+
+With the environment active, run the tests and set up the [Git hooks](.pre-commit-config.yaml).
+
+```sh
+python -m unittest discover -s tests -v
+pre-commit install
+pre-commit run --all-files
+```
+
+[GitHub Actions](.github/workflows/tests.yml) checks that the lockfile is current, tests locked installs on Linux, macOS and Windows, and tests a separate pip install on Linux. See [development checks](docs/reproducing.md#development-checks) for package builds, type checking and how to update the lockfile.
+
+## Dataset attribution
+
+Florent Bonnet, Ahmed Jocelyn Mazari, Paola Cinnella and Patrick Gallinari, [AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating Reynolds-Averaged Navier–Stokes Solutions](https://arxiv.org/abs/2212.07564), NeurIPS Datasets and Benchmarks, 2022. The [AirfRANS project](https://github.com/Extrality/AirfRANS) lists the [Open Database License v1.0](https://opendatacommons.org/licenses/odbl/1-0/). Download the dataset separately.
