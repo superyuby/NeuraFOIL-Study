@@ -3,6 +3,7 @@
 import argparse
 import sys
 from pathlib import Path
+from re import fullmatch
 from typing import Any
 
 import numpy as np
@@ -15,6 +16,10 @@ from neurafoil.data.io import read_case
 from neurafoil.data.naca import generate_naca_sample, model_ordinates
 from neurafoil.paths import DEFAULT_WEIGHTS, checkpoint_path, variant_name
 from neurafoil.provenance import validate_seeds
+
+# NACA codes like the airfoils in AirfRANS: symmetric, four digits with up to 7% camber at 20 to
+# 70% of the chord, or five digits with a first digit up to 4, camber at 15% or later and no reflex.
+_TRAINED_CODES = r"(000?|[1-7][2-7]|[1-4][3-5]0)\d\d"
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -127,6 +132,24 @@ def _run(args: argparse.Namespace) -> None:
         print(
             "Warning: this case is outside the training range (angles from -5 to 15 degrees, "
             "Reynolds numbers from 2 to 6 million). The results can be far off.",
+            file=sys.stderr,
+        )
+    # The same is true for shapes unlike the training airfoils. Those have a gap of at least 0.00003 at
+    # the tail and scaled heights below 5.2. A wrong unit, an open tail or a small shift up or down
+    # gives far larger heights.
+    upper, lower = sample["airfoil_y"]
+    scaled = (sample["airfoil_y"] - stats["airfoil_y_mean"].numpy()) / stats["airfoil_y_std"].numpy()
+    if not (
+        0.049 <= (upper - lower).max() <= 0.205
+        and upper[-1] - lower[-1] >= 2e-5
+        and np.abs(scaled).max() <= 6
+        and abs(sample["x_le"]) <= 0.01
+        and (args.input or fullmatch(_TRAINED_CODES, args.naca.strip()))
+    ):
+        print(
+            "Warning: the training data has no shapes like this one. Its airfoils are 5 to 20% thick, "
+            "with up to 7% camber at 15 to 70% of the chord, no reflex and an almost closed tail. "
+            "The results can be far off.",
             file=sys.stderr,
         )
     # Predict with each model. [None] adds a batch dimension, because the model expects a batch,

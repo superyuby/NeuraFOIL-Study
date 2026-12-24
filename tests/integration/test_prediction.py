@@ -124,6 +124,36 @@ class PredictionTest(unittest.TestCase):
                 predict.main(["--weights", str(self.folder), *options])
                 self.assertEqual("outside the training range" in errors.getvalue(), expected)
 
+    def test_unusual_shapes_give_a_warning(self) -> None:
+        with np.load(self.case) as case:
+            sample = dict(case)
+        height = sample["airfoil_y"]
+        opening = np.linspace(0, 0.00126, height.shape[1])
+        files: dict[str, dict[str, Any]] = {
+            "percent": {"airfoil_y": 100 * height},
+            "lowered": {"airfoil_y": height - 0.001},
+            "open_tail": {"airfoil_y": height + [opening, -opening]},
+            "closed_tail": {"airfoil_y": np.where(np.arange(height.shape[1]) < 194, height, 0)},
+            "nose": {"x_le": np.float32(0.5)},
+        }
+        usual = [["--naca", code] for code in ("0005", "00020", "1205", "7720", "13005", "45020")]
+        usual.append(["--input", str(self.case)])
+        codes = ("0004", "0021", "8412", "2112", "2812", "22012", "53012", "23112")
+        unusual = [["--naca", code] for code in codes]
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, changes in files.items():
+                path = Path(tmp) / f"{name}.npz"
+                np.savez(path, **{**sample, **changes})
+                unusual.append(["--input", str(path)])
+            # The shared model knows a single shape. Give it a spread like that of the real data.
+            state = torch.load(self.folder / "cnn_42.pt", map_location="cpu", weights_only=True)
+            state["stats"]["airfoil_y_std"] = [[0.03] * 199 + [0.00005]] * 2
+            torch.save(state, Path(tmp) / "cnn_42.pt")
+            for options in usual + unusual:
+                with self.subTest(options=options), redirect_stderr(io.StringIO()) as errors:
+                    predict.main(["--weights", tmp, *options])
+                    self.assertEqual("no shapes like this one" in errors.getvalue(), options in unusual)
+
     def test_unfinished_weights_give_a_warning(self) -> None:
         # The shared model was trained for one epoch. Pretend that the plan had one epoch, then two.
         with tempfile.TemporaryDirectory() as tmp:
