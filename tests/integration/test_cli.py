@@ -143,8 +143,35 @@ class CommandTest(unittest.TestCase):
             for args, expected in ([], [7, 8]), (["--seeds", "8"], [8]):
                 compare.main(["--weights", tmp, *args])
                 self.assertEqual(scoring.call_args.args[2], expected)
-            (Path(tmp) / "run.json").write_text("{}", encoding="utf-8")
-            self.assert_cli_error(compare.main, ["--weights", tmp], "no list of seeds")
+
+    def test_compare_rejects_malformed_seed_defaults_before_scoring(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(compare, "compare") as scoring:
+            for raw in (
+                "{",
+                "null",
+                '["seeds"]',
+                "{}",
+                '{"seeds": 42}',
+                '{"seeds": []}',
+                '{"seeds": [7, 7]}',
+                '{"seeds": [true]}',
+                '{"seeds": [-1]}',
+            ):
+                with self.subTest(plan=raw):
+                    (Path(tmp) / "run.json").write_text(raw, encoding="utf-8")
+                    self.assert_cli_error(compare.main, ["--weights", tmp], "Invalid study plan")
+            scoring.assert_not_called()
+            compare.main(["--weights", tmp, "--seeds", "8"])
+            self.assertEqual(scoring.call_args.args[2], [8])
+
+    def test_compare_does_not_fall_back_to_seed_42_for_a_broken_link(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.object(compare, "compare") as scoring:
+            try:
+                (Path(tmp) / "run.json").symlink_to(Path(tmp) / "missing.json")
+            except OSError:
+                self.skipTest("Creating symlinks requires additional permissions on this platform")
+            self.assert_cli_error(compare.main, ["--weights", tmp], "Invalid study plan")
+            scoring.assert_not_called()
 
     def test_failed_conversion_is_a_cli_error(self) -> None:
         with patch.object(preprocess, "preprocess", side_effect=ValueError("Corrupt case")):
@@ -158,7 +185,7 @@ class CommandTest(unittest.TestCase):
             (compare.main, "neurafoil.cli.compare.compare", []),
             (predict.main, "neurafoil.cli.predict._run", []),
             (preprocess.main, "neurafoil.cli.preprocess.preprocess", ["--source", "cases"]),
-            (plot.main, "neurafoil.plotting.plot_sampling", ["sampling"]),
+            (plot.main, "neurafoil.cli.plot.check_plot_output", ["sampling"]),
         ):
             for error in (KeyError, TypeError, RuntimeError):
                 with (

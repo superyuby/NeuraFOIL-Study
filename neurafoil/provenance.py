@@ -8,17 +8,18 @@ The main tool is a hash (SHA-256): a short fingerprint of any amount of data. Th
 always gives the same fingerprint. If anything changes, the fingerprint changes too.
 """
 
+import csv
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import TypedDict
+from typing import Any, TypedDict
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from .data.io import SHAPES, read_manifest
+from .data.io import SHAPES, read_manifest, read_manifest_with_checksums
 
 # The folder with the source code of this package.
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -104,6 +105,22 @@ def validate_seeds(seeds: Sequence[int]) -> None:
         raise ValueError("Use each seed once")
 
 
+def read_study_plan(path: Path) -> dict[str, Any] | None:
+    """Read run.json and validate its seeds. Standalone weights can have no plan."""
+    try:
+        settings = json.loads(path.read_bytes())
+        if not isinstance(settings, dict) or not isinstance(settings.get("seeds"), list):
+            raise TypeError("Expected a list of seeds")
+        validate_seeds(settings["seeds"])
+    except FileNotFoundError as exc:
+        if path.is_symlink():
+            raise ValueError(f"Invalid study plan {path}. Broken symlink") from exc
+        return None
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid study plan {path}. {exc}") from exc
+    return settings
+
+
 def validate_distinct_inputs(**splits: Mapping[str, ArrayLike]) -> None:
     """Catch renamed copies even in older datasets without per-case checksums.
 
@@ -122,8 +139,8 @@ def validate_distinct_inputs(**splits: Mapping[str, ArrayLike]) -> None:
         # These three arrays together describe an airfoil and its flow.
         inputs = [np.asarray(cases[key], dtype="<f4") for key in ("airfoil_y", "flow_params", "x_le")]
         for index, row in enumerate(zip(*inputs, strict=True)):
-            # Join the raw bytes of one case into a single key. Two equal cases give the same key.
-            identity = b"".join(value.tobytes() for value in row)
+            # Adding zero makes +0 and -0 identical here without changing the saved arrays.
+            identity = b"".join((value + np.float32(0)).tobytes() for value in row)
             label = f"{split}[{index}]"
             if identity in seen:
                 raise ValueError(f"Duplicate geometry and flow in {seen[identity]} and {label}")
@@ -144,11 +161,32 @@ def data_fingerprint(folder: Path, train: Mapping[str, ArrayLike], val: Mapping[
     Returns:
         The fingerprint as 64 hexadecimal characters.
     """
-    validate_distinct_inputs(train=train, val=val)
     # Leave out the checksums in the manifest. Older datasets have none, and the same arrays must
     # give the same fingerprint.
     manifest = read_manifest(folder / "manifest.json", prepared=True)
+    return _data_fingerprint(manifest, train, val)
+
+
+def matches_data_fingerprint(
+    expected: str, folder: Path, train: Mapping[str, ArrayLike], val: Mapping[str, ArrayLike]
+) -> bool:
+    """When scoring, also accept older checkpoints that included the manifest checksums."""
+    manifest, checksums = read_manifest_with_checksums(folder / "manifest.json", prepared=True)
+    if expected == _data_fingerprint(manifest, train, val):
+        return True
+    return bool(checksums) and expected == _data_fingerprint(manifest, train, val, checksums)
+
+
+def _data_fingerprint(
+    manifest: dict[str, list[str]],
+    train: Mapping[str, ArrayLike],
+    val: Mapping[str, ArrayLike],
+    checksums: dict[str, str] | None = None,
+) -> str:
+    validate_distinct_inputs(train=train, val=val)
     digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode())
+    if checksums:
+        digest.update(json.dumps(checksums, sort_keys=True).encode())
     for split in (train, val):
         for key in (*SHAPES, "station_grid", "x_le"):
             digest.update(np.asarray(split[key], dtype="<f4").tobytes())
@@ -169,6 +207,15 @@ def split_fingerprint(names: list[str], cases: Mapping[str, ArrayLike]) -> str:
     for key in (*SHAPES, "station_grid", "x_le"):
         digest.update(np.asarray(cases[key], dtype="<f4").tobytes())
     return digest.hexdigest()
+
+
+def check_test_split(report: Path, fingerprint: str) -> None:
+    """Compare with the published test data even if someone regenerated the case checksums."""
+    if report.is_file():
+        with report.open(encoding="utf-8", newline="") as stream:
+            for row in csv.DictReader(stream):
+                if row.get("split_sha256") and row["split_sha256"] != fingerprint:
+                    raise ValueError(f"Existing report differs. The test cases do not match {report}")
 
 
 def training_recipe(

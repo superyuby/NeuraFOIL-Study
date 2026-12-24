@@ -6,7 +6,6 @@ pair.
 """
 
 import hashlib
-import json
 import math
 from pathlib import Path
 
@@ -16,12 +15,13 @@ import torch
 from .data.dataset import TensorMap, read_split
 from .data.io import read_cases, read_manifest
 from .data.normalization import same_stats, target_scales, training_stats
-from .diagnostics import distant_response
 from .inference import Checkpoint, load_checkpoints, predict_cases
 from .metrics import PAIRED_METRICS, ErrorArrays, Row, error_metrics
 from .model import AirfoilCpNet, Predictions
 from .provenance import (
-    data_fingerprint,
+    check_test_split,
+    matches_data_fingerprint,
+    read_study_plan,
     source_fingerprint,
     split_fingerprint,
     validate_distinct_inputs,
@@ -30,35 +30,26 @@ from .provenance import (
 from .training import objective
 
 
-def errors(model: AirfoilCpNet, stats: TensorMap, cases: TensorMap) -> tuple[dict[str, float], ErrorArrays]:
-    """Predict all cases and compare them with the simulation, keeping the order of the cases.
-
-    The order matters because we later subtract the errors of two models case by case.
-
-    Args:
-        model: A trained model in eval mode.
-        stats: The averages and scales the model was trained with.
-        cases: The cases to score.
-
-    Returns:
-        The result of error_metrics: scores for the split, and errors per airfoil.
-    """
-    predictions = {key: value.numpy() for key, value in predict_cases(model, stats, cases).items()}
-    return error_metrics(predictions, {k: v.numpy() for k, v in cases.items()})
+def _distant_response(
+    model: AirfoilCpNet, stats: TensorMap, cases: TensorMap, original: TensorMap
+) -> dict[str, float]:
+    """Measure how a small change at the nose affects validation predictions near the tail."""
+    xi = cases["station_grid"]
+    # A smooth bump on the upper surface peaks at 0.001 chord at 5% and ends at 10%.
+    u = (xi / 0.1).clamp(0, 1)
+    modified = cases["airfoil_y"].clone()
+    modified[:, 0] += 0.001 * (4 * u * (1 - u)).square()
+    perturbed = predict_cases(model, stats, {**cases, "airfoil_y": modified})
+    response = {}
+    for key in ("cp", "cf"):
+        change = (perturbed[key] - original[key])[..., xi >= 0.7].abs()
+        per_case = change.mean(dim=(1, 2)).tolist()
+        response[f"far_{key}"] = sum(per_case) / len(per_case)
+    return response
 
 
 def _weights_fingerprint(model: AirfoilCpNet) -> str:
-    """Identify the CPU parameters and buffers independently of checkpoint serialization.
-
-    This is a fingerprint of the weights themselves, stored in the results table. It shows exactly
-    which model produced a score.
-
-    Args:
-        model: A model on the CPU.
-
-    Returns:
-        The fingerprint as 64 hexadecimal characters.
-    """
+    """Hash CPU parameters and buffers independently of checkpoint serialization."""
     digest = hashlib.sha256()
     for name, value in sorted(model.state_dict().items()):
         digest.update(f"{name} {value.dtype} {tuple(value.shape)}".encode() + b"\0")
@@ -67,36 +58,12 @@ def _weights_fingerprint(model: AirfoilCpNet) -> str:
 
 
 def _validated_pairs(folder: Path, seeds: list[int], split: str) -> dict[int, dict[str, Checkpoint]]:
-    """Check all requested fits before opening held-out data, including the full study cohort.
-
-    A study may only look at the test cases when all its models are finished. Otherwise someone
-    could look at early test results and then decide to change the experiment.
-
-    Args:
-        folder: The folder with the trained models.
-        seeds: The seeds we want to score.
-        split: "val" or "test".
-
-    Returns:
-        The pairs as {seed: {"cnn": ..., "self_attention": ...}}.
-
-    Raises:
-        ValueError: If models do not match each other or the study plan.
-    """
+    """Require every scheduled pair to finish before looking at any test results."""
     required = seeds
-    # run.json is the plan written by study.py. If it exists, every seed in the plan must be
-    # finished, even if we only ask for some of them.
-    plan = folder / "run.json"
-    settings = None
-    if split == "test" and (plan.exists() or plan.is_symlink()):
-        settings = json.loads(plan.read_bytes())
-        if not isinstance(settings, dict) or not isinstance(settings.get("seeds"), list):
-            raise ValueError("Invalid study plan. Expected a list of seeds in run.json")
+    # A subset request must still check the full test cohort.
+    settings = read_study_plan(folder / "run.json") if split == "test" else None
+    if settings is not None:
         required = settings["seeds"]
-        try:
-            validate_seeds(required)
-        except ValueError as exc:
-            raise ValueError(f"Invalid study plan. {exc}") from exc
         if not set(seeds).issubset(required) or settings.get("variants") != ["cnn", "self_attention"]:
             raise ValueError("Test evaluation requires paired seeds from the study plan")
 
@@ -118,20 +85,10 @@ def _validated_pairs(folder: Path, seeds: list[int], split: str) -> dict[int, di
     return pairs
 
 
-def _check_saved_loss(pairs: dict[int, dict[str, Checkpoint]], stats: TensorMap, cases: TensorMap) -> None:
-    """Stop if the current code no longer gives the validation loss saved during training.
-
-    A small edit, for example another activation function, can still load the old weights and then
-    give wrong predictions. Editing a comment changes nothing here and is fine.
-
-    Args:
-        pairs: The trained models by seed.
-        stats: The averages and scales they share.
-        cases: The validation cases.
-
-    Raises:
-        ValueError: If a model gives another loss than it did in training.
-    """
+def _validation_predictions(
+    pairs: dict[int, dict[str, Checkpoint]], stats: TensorMap, cases: TensorMap
+) -> dict[tuple[int, str], TensorMap]:
+    """Check all saved losses before opening test data. Reuse these predictions for validation."""
 
     def scaled(values: TensorMap) -> Predictions:
         return (
@@ -140,16 +97,20 @@ def _check_saved_loss(pairs: dict[int, dict[str, Checkpoint]], stats: TensorMap,
             values["coeffs"] / stats["coeff_scale"],
         )
 
+    targets = scaled(cases)
+    predictions = {}
     for seed, pair in pairs.items():
         for name, fit in pair.items():
-            loss = objective(scaled(predict_cases(fit.model, stats, cases)), scaled(cases)).item()
-            # NVIDIA GPUs calculate convolutions with fewer digits, which can change the loss by
-            # about 1%.
-            if not math.isclose(loss, fit.val_loss, rel_tol=0.05):
+            output = predict_cases(fit.model, stats, cases)
+            loss = objective(scaled(output), targets).item()
+            # Allow for differences across devices. A match cannot rule out smaller changes.
+            if not math.isfinite(loss) or abs(loss - fit.val_loss) > 0.05 * fit.val_loss:
                 raise ValueError(
                     f"Seed {seed} {name} had a validation loss of {fit.val_loss:.5f} in training and has "
-                    f"{loss:.5f} now. Restore the code that trained it."
+                    f"{loss:.5f} now. Check the code and numerical settings used for training."
                 )
+            predictions[seed, name] = output
+    return predictions
 
 
 def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[list[Row], ErrorArrays]:
@@ -186,10 +147,10 @@ def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[li
     if not same_stats(training_stats(train), stats):
         raise ValueError(f"Seed {seeds[0]} normalization does not match the supplied training split")
     validation = read_cases(data, "val")
-    if recipe["data_sha256"] != data_fingerprint(data, train, validation):
+    if not matches_data_fingerprint(recipe["data_sha256"], data, train, validation):
         raise ValueError("Checkpoint data fingerprint does not match the training and validation data")
     val_cases = {key: torch.from_numpy(value) for key, value in validation.items()}
-    _check_saved_loss(pairs, stats, val_cases)
+    val_predictions = _validation_predictions(pairs, stats, val_cases)
 
     # Load the cases we want to score. Before using the test cases, make sure that none of them
     # also appears in training or validation.
@@ -202,19 +163,22 @@ def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[li
         raise ValueError(f"{split} and checkpoint have different chord grids")
     names = read_manifest(data / "manifest.json", prepared=True)[f"full_{split}"]
     split_hash = split_fingerprint(names, cases)
+    if split == "test":
+        check_test_split(folder / "test.csv", split_hash)
     scales = target_scales(stats)
 
     # Score every model and collect its results.
+    targets = {key: value.numpy() for key, value in cases.items()}
     rows: list[Row] = []
     differences: dict[str, list[np.ndarray]] = {key: [] for key in PAIRED_METRICS}
     for seed in seeds:
         # Keep the per-case errors of both models of this seed, so we can subtract them below.
         paired: dict[str, ErrorArrays] = {}
         for name, fit in pairs[seed].items():
-            metrics, paired[name] = errors(fit.model, stats, cases)
-            # The nose bump test (see diagnostics.py) is only done on validation cases.
+            output = val_predictions[seed, name] if split == "val" else predict_cases(fit.model, stats, cases)
+            metrics, paired[name] = error_metrics({k: v.numpy() for k, v in output.items()}, targets)
             if split == "val":
-                metrics.update(distant_response(fit.model, stats, cases))
+                metrics.update(_distant_response(fit.model, stats, cases, output))
             # One row of the results table: who, how it was trained, fingerprints, and scores.
             rows.append(
                 {

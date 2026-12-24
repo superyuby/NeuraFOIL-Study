@@ -114,6 +114,11 @@ class PlottingTest(unittest.TestCase):
         plotting._attention_map(ax, CHEBYSHEV, maps)
         self.assertEqual(ax.collections[0].get_clim(), (0, 0.005))
 
+        # A diagonal map has fewer than 2% nonzero cells.
+        ax = Figure().add_subplot()
+        plotting._attention_map(ax, CHEBYSHEV, np.eye(len(CHEBYSHEV))[None])
+        self.assertEqual(ax.collections[0].get_clim(), (0, 1))
+
     def test_prediction_heatmap_preserves_targets_and_sources(self) -> None:
         # Draw a known attention map and check that its rows and columns were not swapped.
         from neurafoil import plotting

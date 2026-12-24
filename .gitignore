@@ -2,6 +2,8 @@
 /.venv/
 /.idea/
 /.local/
+/.build/
+/generated_images/
 __pycache__/
 .mypy_cache/
 .pytest_cache/

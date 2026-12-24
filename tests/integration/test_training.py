@@ -12,12 +12,12 @@ from unittest.mock import DEFAULT, patch
 import numpy as np
 import torch
 
-from neurafoil import training
+from neurafoil import evaluation, training
 from neurafoil.cli import compare, predict, study, train
 from neurafoil.data.dataset import Cases, read_split, tensors
 from neurafoil.data.grid import CHEBYSHEV
 from neurafoil.data.normalization import training_stats
-from neurafoil.diagnostics import distant_response
+from neurafoil.inference import predict_cases
 from neurafoil.model import AirfoilCpNet
 from tests.fixtures import write_fixture, write_training_cases
 
@@ -56,6 +56,10 @@ class TrainingTest(unittest.TestCase):
                 study.main(args)
                 with patch.object(training, "epoch", side_effect=AssertionError("repeated fit")):
                     study.main([*args, "--resume"])
+            # Each fit needs one ordinary prediction and one with the nose bump.
+            with patch.object(evaluation, "predict_cases", wraps=predict_cases) as calls:
+                evaluation.evaluate(data, output, [42], "val")
+                self.assertEqual(calls.call_count, 4)
             for name in ("cnn", "self_attention"):
                 self.assertTrue((output / f"{name}_42.pt").is_file())
             for split in ("val", "test"):
@@ -92,7 +96,7 @@ class TrainingTest(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 study.main([*args, "--resume"])
-            self.assertIn("Existing report differs", errors.getvalue())
+            self.assertIn("test cases do not match", errors.getvalue())
             self.assertEqual(previous, (output / "test.csv").read_bytes())
 
     def test_test_subset_waits_for_all_scheduled_pairs(self) -> None:
@@ -144,9 +148,10 @@ class TrainingTest(unittest.TestCase):
         for enabled in (False, True):
             torch.manual_seed(42)
             model = AirfoilCpNet(attention=enabled)
+            baseline = predict_cases(model.eval(), stats, cases)
             with self.assertRaisesRegex(ValueError, "eval"):
-                distant_response(model, stats, cases)
-            response = distant_response(model.eval(), stats, cases)
+                evaluation._distant_response(model.train(), stats, cases, baseline)
+            response = evaluation._distant_response(model.eval(), stats, cases, baseline)
             for key in ("far_cp", "far_cf"):
                 if enabled:
                     self.assertGreater(response[key], 0)

@@ -10,6 +10,7 @@ only make the results a bit wrong, and that is very hard to notice later.
 import hashlib
 import json
 import re
+import zlib
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -137,13 +138,12 @@ def check_archive(path: Path) -> None:
     Raises:
         ValueError: If the file is incomplete, was changed or is not a ZIP file.
     """
-    with path.open("rb") as stream:
-        try:
-            if ZipFile(stream).testzip() is not None:
+    try:
+        with ZipFile(path) as archive:
+            if archive.testzip() is not None:
                 raise BadZipFile("Wrong checksum")
-        except Exception as exc:
-            # The kind of error depends on where the damage is.
-            raise ValueError(f"{path} is damaged or has the wrong format") from exc
+    except (BadZipFile, EOFError, RuntimeError, ValueError, zlib.error) as exc:
+        raise ValueError(f"{path} is damaged or has the wrong format") from exc
 
 
 def open_archive(path: Path) -> np.lib.npyio.NpzFile:
@@ -192,7 +192,7 @@ def real_array(value: object, key: str) -> FloatArray:
 
 
 def read_case(path: Path, *, fields: tuple[str, ...] = tuple(SHAPES)) -> dict[str, FloatArray]:
-    """Read one prepared profile, leaving unrequested fields compressed.
+    """Verify the archive and parse only the requested arrays of one prepared profile.
 
     Args:
         path: The .npz file of the case.
@@ -247,7 +247,7 @@ def read_case(path: Path, *, fields: tuple[str, ...] = tuple(SHAPES)) -> dict[st
 
 
 def read_cases(folder: Path, split: str, *, fields: tuple[str, ...] = tuple(SHAPES)) -> dict[str, FloatArray]:
-    """Stack a split. Verify checksums on full reads without opening targets for flow plots.
+    """Stack a split. Verify checksums on full reads without parsing targets for flow plots.
 
     Load all cases of one group and join them into big arrays, where the first dimension is the
     case. For example, "cp" becomes [cases, 2, 200].

@@ -1,6 +1,7 @@
 """Verify the study plan, held-out split and recovery safeguards."""
 
 import argparse
+import hashlib
 import io
 import json
 import tempfile
@@ -15,9 +16,17 @@ import numpy as np
 from neurafoil.cli.study import check_data, main, prepare_output
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
 from neurafoil.data.grid import CHEBYSHEV
-from neurafoil.data.io import SHAPES, read_cases, read_manifest
+from neurafoil.data.io import SHAPES, case_checksum, read_case, read_cases, read_manifest
 from neurafoil.paths import DEFAULT_DATA
-from neurafoil.provenance import data_fingerprint, source_fingerprint, split_fingerprint, validate_seeds
+from neurafoil.provenance import (
+    check_test_split,
+    data_fingerprint,
+    matches_data_fingerprint,
+    source_fingerprint,
+    split_fingerprint,
+    validate_distinct_inputs,
+    validate_seeds,
+)
 from tests.fixtures import write_fixture, write_training_cases
 
 
@@ -81,7 +90,23 @@ class StudyTest(unittest.TestCase):
         original = split_fingerprint(["a", "b"], cases)
         self.assertNotEqual(split_fingerprint(["b", "a"], cases), original)
         cases["cp"][0, 0, 3] = 0.1
-        self.assertNotEqual(split_fingerprint(["a", "b"], cases), original)
+        changed = split_fingerprint(["a", "b"], cases)
+        self.assertNotEqual(changed, original)
+        with tempfile.TemporaryDirectory() as tmp:
+            report = Path(tmp) / "test.csv"
+            check_test_split(report, original)
+            report.write_text(f"split_sha256\n{original}\n", encoding="utf-8")
+            check_test_split(report, original)
+            with self.assertRaisesRegex(ValueError, "test cases do not match"):
+                check_test_split(report, changed)
+
+    def test_signed_zero_cannot_hide_a_duplicate(self) -> None:
+        cases = {"airfoil_y": np.zeros((2, 2, 200)), "x_le": np.zeros(2), "flow_params": np.zeros((2, 3))}
+        cases["flow_params"][:, 1] = 1
+        cases["flow_params"][1, 0] = -0.0
+        with self.assertRaisesRegex(ValueError, "Duplicate geometry and flow"):
+            validate_distinct_inputs(train=cases)
+        self.assertTrue(np.signbit(cases["flow_params"][1, 0]))
 
     def test_resume_preflight_requires_matching_run_without_creating_files(self) -> None:
         # You cannot resume a study that was never started.
@@ -148,18 +173,33 @@ class StudyTest(unittest.TestCase):
             module.write_bytes(b"x = 2\n")
             self.assertNotEqual(first, source_fingerprint(package))
 
-    def test_checksums_do_not_change_the_data_fingerprint(self) -> None:
-        # Preparing an older dataset again adds checksums to the manifest and leaves every array the same.
-        # Models trained on the older one must still accept it.
+    def test_only_scoring_accepts_the_old_fingerprint_with_checksums(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
             manifest = write_training_cases(data)
+            write_fixture(data, "held_out", 8)
             train, val = read_cases(data, "train"), read_cases(data, "val")
             original = data_fingerprint(data, train, val)
-            checksums = {name: "0" * 64 for names in manifest.values() for name in names}
+            checksums = {
+                name: case_checksum(read_case(data / f"{name}.npz"))
+                for names in manifest.values()
+                for name in names
+            }
+            # Older checkpoints hashed the checksums between the case lists and the arrays.
+            legacy = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode())
+            legacy.update(json.dumps(checksums, sort_keys=True).encode())
+            for split in (train, val):
+                for key in (*SHAPES, "station_grid", "x_le"):
+                    legacy.update(split[key].astype("<f4").tobytes())
+            self.assertFalse(matches_data_fingerprint(legacy.hexdigest(), data, train, val))
+
             text = json.dumps({**manifest, "case_sha256": checksums})
             (data / "manifest.json").write_text(text, encoding="utf-8")
             self.assertEqual(data_fingerprint(data, train, val), original)
+            self.assertTrue(matches_data_fingerprint(original, data, train, val))
+            self.assertTrue(matches_data_fingerprint(legacy.hexdigest(), data, train, val))
+            val["cp"][0, 0, 0] += 1
+            self.assertFalse(matches_data_fingerprint(legacy.hexdigest(), data, train, val))
 
     def test_preflight_checks_held_out_files_without_loading_them(self) -> None:
         # First the test file is missing, then it is empty, then it has no arrays of a case. Changing a
@@ -174,8 +214,12 @@ class StudyTest(unittest.TestCase):
             (data / "held_out.npz").touch()
             with self.assertRaisesRegex(ValueError, "held_out.npz is damaged"):
                 check_data(data)
-            # This placeholder would fail if preflight tried to load test arrays.
             np.savez(data / "held_out.npz", placeholder=0)
+            with self.assertRaisesRegex(ValueError, "held_out.npz is missing airfoil_y"):
+                check_data(data)
+            # The right names suffice. These scalar placeholders would fail shape validation.
+            placeholders = dict.fromkeys((*SHAPES, "station_grid", "x_le"), False)
+            np.savez(data / "held_out.npz", **placeholders)
             first = check_data(data)
             write_fixture(data, "v", 8)
             second = check_data(data)

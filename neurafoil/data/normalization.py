@@ -120,7 +120,7 @@ def validate_stats(stats: Mapping[str, ArrayLike]) -> None:
     Raises:
         ValueError: If an entry is missing, has the wrong shape or an impossible value.
     """
-    validate_grid(stats["station_grid"])
+    validate_grid(stats.get("station_grid", []))
     # x_le_range holds the smallest and largest nose position in the training cases.
     limits = np.asarray(stats.get("x_le_range", []), dtype=np.float32)
     if limits.shape != (2,) or not np.isfinite(limits).all() or not limits[0] <= limits[1] < 1:

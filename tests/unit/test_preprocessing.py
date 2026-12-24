@@ -12,7 +12,7 @@ import numpy as np
 
 from neurafoil.data.grid import CHEBYSHEV, UNIFORM, chebyshev_grid, physical_stations, validate_grid
 from neurafoil.data.io import read_case, read_cases, read_manifest
-from neurafoil.data.naca import generate_naca_geometry, generate_naca_sample
+from neurafoil.data.naca import generate_naca_geometry, generate_naca_sample, model_ordinates
 from neurafoil.data.openfoam import WallFields
 from neurafoil.data.preprocessing import prepare_case
 from tests.fixtures import write_fixture
@@ -99,6 +99,13 @@ class GridTest(unittest.TestCase):
                 for side, (count, height) in enumerate((upper, lower)):
                     np.testing.assert_array_equal(y[side, :-count], outline[side, :-count])
                     np.testing.assert_allclose(y[side, -count:], height, rtol=0, atol=1e-10)
+
+    def test_rounding_the_last_height_does_not_convert_a_prepared_tail_again(self) -> None:
+        sample = generate_naca_sample("2412", CHEBYSHEV, 5, 3e6)
+        x = physical_stations(CHEBYSHEV, sample["x_le"])
+        y = sample["airfoil_y"]
+        y[0, -1] = np.nextafter(y[0, -1], np.float32(np.inf))
+        np.testing.assert_array_equal(model_ordinates(x, y.copy()), y)
 
     def test_naca_cambered_nose_includes_the_return_arc(self) -> None:
         sample = generate_naca_sample("2412", CHEBYSHEV, 5, 3e6)

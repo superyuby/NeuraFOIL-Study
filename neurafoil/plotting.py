@@ -214,7 +214,9 @@ def _attention_map(ax: Axes, x: np.ndarray, maps: np.ndarray) -> None:
     weights = maps.mean(axis=0)
     # A few tiny cells at the nose and the tail are far brighter than the rest. If the colors went up
     # to the maximum, almost the whole map would be dark.
-    limit = np.percentile(weights, 98)
+    # With sparse attention even the 98th percentile can be zero.
+    peak = np.max(weights)
+    limit = np.percentile(weights, 98) or peak or 1.0
     # A regular image grid would place the clustered Chebyshev stations at equal intervals.
     mesh = ax.pcolormesh(
         x, x, weights, shading="nearest", cmap="viridis", vmin=0, vmax=limit, rasterized=True
@@ -233,7 +235,8 @@ def _attention_map(ax: Axes, x: np.ndarray, maps: np.ndarray) -> None:
         pad=10,
     )
     ax.tick_params(colors=NAVY, length=0, pad=5, labelsize=9)
-    scale = ax.figure.colorbar(mesh, ax=ax, fraction=0.046, pad=0.045, extend="max")
+    extend = "max" if peak > limit else "neither"
+    scale = ax.figure.colorbar(mesh, ax=ax, fraction=0.046, pad=0.045, extend=extend)
     scale.set_label("Attention weight", color=NAVY)
     scale.ax.tick_params(colors=NAVY, labelsize=9)
     scale.outline.set_visible(False)

@@ -2,12 +2,12 @@
 
 import argparse
 import csv
-import json
 from pathlib import Path
 
 from neurafoil.cli import INPUT_ERRORS, check_output
 from neurafoil.metrics import PAIRED_METRICS, Row, paired_interval
 from neurafoil.paths import DEFAULT_DATA, DEFAULT_WEIGHTS
+from neurafoil.provenance import read_study_plan
 from neurafoil.report import METRICS, mean_scores
 
 
@@ -74,11 +74,8 @@ def main(argv: list[str] | None = None) -> None:
             check_output(args.csv, ".csv")
         if args.seeds is None:
             # One seed alone can mislead, so score all seeds of a study.
-            plan = args.weights / "run.json"
-            settings = json.loads(plan.read_bytes()) if plan.exists() else {"seeds": [42]}
-            if "seeds" not in settings:
-                raise ValueError(f"{plan} has no list of seeds. Choose them with --seeds.")
-            args.seeds = settings["seeds"]
+            settings = read_study_plan(args.weights / "run.json")
+            args.seeds = settings["seeds"] if settings is not None else [42]
         rows = compare(args.data, args.weights, args.seeds, args.split)
         if args.csv:
             args.csv.parent.mkdir(exist_ok=True, parents=True)

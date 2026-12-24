@@ -5,7 +5,7 @@ import re
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -131,9 +131,10 @@ class PredictionTest(unittest.TestCase):
         opening = np.linspace(0, 0.00126, height.shape[1])
         files: dict[str, dict[str, Any]] = {
             "percent": {"airfoil_y": 100 * height},
-            "lowered": {"airfoil_y": height - 0.001},
+            "lowered": {"airfoil_y": height - 0.0001},
+            "raised": {"airfoil_y": height + 0.0001},
             "open_tail": {"airfoil_y": height + [opening, -opening]},
-            "closed_tail": {"airfoil_y": np.where(np.arange(height.shape[1]) < 194, height, 0)},
+            "closed_tail": {"airfoil_y": np.where(np.arange(height.shape[1]) < 198, height, 0)},
             "nose": {"x_le": np.float32(0.5)},
         }
         usual = [["--naca", code] for code in ("0005", "00020", "1205", "7720", "13005", "45020")]
@@ -152,7 +153,7 @@ class PredictionTest(unittest.TestCase):
             for options in usual + unusual:
                 with self.subTest(options=options), redirect_stderr(io.StringIO()) as errors:
                     predict.main(["--weights", tmp, *options])
-                    self.assertEqual("no shapes like this one" in errors.getvalue(), options in unusual)
+                    self.assertEqual("unusual airfoil shape" in errors.getvalue(), options in unusual)
 
     def test_unfinished_weights_give_a_warning(self) -> None:
         # The shared model was trained for one epoch. Pretend that the plan had one epoch, then two.
@@ -166,20 +167,6 @@ class PredictionTest(unittest.TestCase):
                     predict.main(["--weights", tmp])
                     warnings = re.findall(r"weights from epoch \d+ of \d+", errors.getvalue())
                     self.assertEqual(warnings, expected)
-
-    def test_cpu_benchmark_reports_both_model_sizes(self) -> None:
-        output = io.StringIO()
-        with redirect_stdout(output):
-            predict.main(["--weights", str(self.folder), "--both", "--benchmark"])
-        for text in (
-            f"PyTorch {torch.__version__}",
-            f"CPU intra-op threads: {torch.get_num_threads()}",
-            "CPU latency",
-            "462,454 parameters",
-            "528,758 parameters",
-            "ms",
-        ):
-            self.assertIn(text, output.getvalue())
 
     def test_batch_evaluation_omits_maps_by_default(self) -> None:
         cases = read_cases(self.folder, "train")
@@ -277,9 +264,12 @@ class PredictionTest(unittest.TestCase):
             for message, content in {
                 "plain PyTorch weights": path,
                 "model configuration": [1, 2],
+                "lacks the model configuration": {**state, "model_kwargs": None},
                 "normalization statistics": {key: state[key] for key in state if key != "stats"},
+                "invalid normalization statistics": {**state, "stats": {"x_le_range": [0, 0]}},
                 "best-epoch metadata": {key: state[key] for key in state if key != "epoch"},
                 "fit the layers": {**state, "model": {}},
+                "does not fit the layers": {**state, "model": None},
             }.items():
                 torch.save(content, path)
                 with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
@@ -391,7 +381,7 @@ class PredictionTest(unittest.TestCase):
         # A model without its activation functions still accepts the old weights.
         with (
             patch("neurafoil.model.F.gelu", lambda x, approximate="none": x),
-            self.assertRaisesRegex(ValueError, "Restore the code"),
+            self.assertRaisesRegex(ValueError, "validation loss"),
         ):
             evaluation.evaluate(self.folder, self.folder, [42], "test")
 

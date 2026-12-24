@@ -243,7 +243,7 @@ def _render(
             "then averages absolute differences across surfaces and cases."
         ),
         "",
-        "Each metric is averaged across seeds. Negative changes favor self-attention.",
+        "Change is relative to the CNN mean over seeds. Negative changes favor self-attention.",
         "",
         "| Metric | CNN | Self-attention | Change | Seeds favoring self-attention |",
         "|---|---:|---:|---:|---:|",

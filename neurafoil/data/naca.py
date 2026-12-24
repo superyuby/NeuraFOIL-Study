@@ -313,12 +313,17 @@ def model_ordinates(stations: FloatArray, airfoil_y: FloatArray) -> FloatArray:
 
     Args:
         stations: The real x positions, [200].
-        airfoil_y: The heights of the closed shape, [2, 200].
+        airfoil_y: The heights of a closed outline or a prepared case, [2, 200].
 
     Returns:
-        A copy of the heights with a flat end at the tail.
+        A copy with the closed tip converted. Open or already prepared tails stay unchanged.
     """
     result: FloatArray = airfoil_y.copy()
+    # The radius calculation assumes both sides end at (1, 0). A prepared tail has a gap,
+    # even when rounding makes its last two samples differ slightly. Leave collapsed tips for
+    # the shape warning so that a malformed tail cannot be silently repaired.
+    if np.any(np.abs(result[:, -1]) > 1e-7) or result[0, -2] - result[1, -2] <= 1e-7:
+        return result
     # Horizontal distance from each station to the tail at x = 1.
     dx = 1.0 - stations.astype(np.float64)
     for y in result:

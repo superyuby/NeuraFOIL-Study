@@ -8,7 +8,7 @@ from typing import Any
 
 from neurafoil.cli import INPUT_ERRORS, print_message
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
-from neurafoil.data.io import check_archive, read_cases, read_manifest
+from neurafoil.data.io import SHAPES, open_archive, read_cases, read_manifest
 from neurafoil.data.normalization import target_scales, training_stats
 from neurafoil.paths import DEFAULT_DATA, DEFAULT_WEIGHTS, variant_name
 from neurafoil.provenance import data_fingerprint, source_fingerprint, training_recipe, validate_seeds
@@ -44,9 +44,14 @@ def check_data(data: Path) -> dict[str, Any]:
     if counts != EXPECTED_COUNTS:
         raise ValueError(f"Expected split sizes {EXPECTED_COUNTS}, found {counts}")
 
-    # Only check that the test files are there and undamaged. Do not look at their values.
+    # Check archive integrity and field names without interpreting any held-out values.
+    required = {*SHAPES, "station_grid", "x_le"}
     for name in manifest["full_test"]:
-        check_archive(data / f"{name}.npz")
+        case = data / f"{name}.npz"
+        with open_archive(case) as archive:
+            missing = required.difference(archive.files)
+            if missing:
+                raise ValueError(f"{case} is missing {', '.join(sorted(missing))}")
 
     # Reading these two groups also runs all the checks in io.py.
     train, val = read_cases(data, "train"), read_cases(data, "val")
