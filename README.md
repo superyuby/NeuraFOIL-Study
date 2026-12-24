@@ -19,7 +19,27 @@ A *station* is a position along the chord, the line from nose to tail. Pick the 
 
 This comparison holds at inference with the flow and grid fixed. Both models already average features over the whole airfoil for lift and drag. The [experiment](docs/reproducing.md#model-and-experiment) asks whether the extra connections improve **surface accuracy** on unseen cases. The additional block also increases the parameter count.
 
-**Start small.** You can [draw the grid](#1-draw-the-grid) and [test both models](#2-try-both-models) without downloading any data. For the real experiment, [prepare AirfRANS](#3-prepare-airfrans) and [run one epoch](#4-run-one-epoch) before [starting the full study](#5-run-the-full-study). The repository includes example input plots. Training produces the weights and scores.
+## What improved on the 200 test cases?
+
+**Pressure and wall shear improved in all three pairs of runs.** These were the two primary outcomes. The extra block also adds LayerNorm and 66,304 parameters, so this experiment cannot tell us how much of the gain comes from access to distant stations alone.
+
+We trained each model with seeds 42, 43 and 44. For each of the six fits we selected the checkpoint with the lowest validation loss over 5,500 epochs. The table averages each model's mean absolute error (MAE) across seeds. The percentage compares those two averages using the CNN as the baseline.
+
+| Test MAE | CNN | CNN + self-attention | Change | Seeds with lower error |
+|---|---:|---:|---:|---:|
+| Pressure (Cp) | 0.01242019 | 0.00560006 | −54.91% | 3 of 3 |
+| Wall shear (Cf) | 0.00003999 | 0.00002637 | −34.06% | 3 of 3 |
+| Lift (Cl) | 0.00797699 | 0.00668081 | −16.25% | 1 of 3 |
+| Drag (Cd) | 0.00006514 | 0.00005951 | −8.65% | 3 of 3 |
+
+![Test error by seed. Pressure and wall shear fall by similar amounts across runs. Lift improves only for seed 42. Drag gains range from 2.4% to 15.9%.](results/seeds.png)
+
+- **Lift depends on one run.** With seed 42 left out, average lift error rises by 10.63% with attention. Three pairs are too few to claim a reliable lift gain.
+- **Drag shows a smaller, uncertain gain.** The [95% interval for the paired error difference](https://github.com/superyuby/NeuraFOIL-Study/blob/v0.4.0/results/test.md#paired-errors) includes zero. It measures variation across test cases for these six fits. Retraining adds another source of uncertainty.
+
+These results come from a [recorded split](results/splits.json) of cached AirfRANS wall fields. Equivalence with the official benchmark split and raw OpenFOAM reader remains unverified. See the [test scores](results/test.csv), [validation scores](results/val.csv) and [instructions for checking the figures and table](docs/reproducing.md#verify-the-recorded-results).
+
+**Start small.** You can [draw the grid](#1-draw-the-grid) and [try both models](#2-try-both-models) without downloading any data. For a new experiment, [prepare AirfRANS](#3-prepare-airfrans) and [run one epoch](#4-run-one-epoch) before [starting the full study](#5-run-the-full-study).
 
 ## Setup
 
@@ -106,7 +126,7 @@ The converter saves one compressed file per simulation and a manifest in `data/c
 python study.py --check
 ```
 
-Look for `cnn` and `self_attention` and the following counts. The check reads training and validation arrays and verifies that the test files are there and undamaged. It does not look at the test values.
+Look for `cnn` and `self_attention` and the following counts. The check reads training and validation arrays and checks the test archives for damage and missing fields. Test values stay out of training and model selection.
 
 | Split | Cases | Purpose |
 |---|---:|---|
@@ -114,7 +134,7 @@ Look for `cnn` and `self_attention` and the following counts. The check reads tr
 | Validation | 80 | Select the best checkpoint for each fit. |
 | Test | 200 | Compare the finished models on held-out simulations. |
 
-Each point below is one simulation. Read the Reynolds number horizontally and angle of attack vertically. The symbols show which cases belong to each split.
+Each point below is one simulation in the recorded study split. Read the Reynolds number horizontally and angle of attack vertically. The symbols show which cases belong to each split.
 
 ![Reynolds number and angle of attack for 1,000 AirfRANS cases, grouped by split](results/dataset.png)
 
@@ -151,11 +171,11 @@ Both models use the same [scaled mean absolute error](docs/reproducing.md#traini
 
 ### Read the result
 
-1. Open `runs/self-attention/val.md`. The nose-change diagnostic checks whether the prediction near the tail responds to a small change near the nose.
+1. Open `runs/self-attention/val.md`. Check whether a small bump near the nose changes the prediction near the tail. This measures sensitivity. Only comparison with the simulation can tell you whether the predictions improved.
 2. Open `runs/self-attention/test.md`. Read the Cp and Cf errors separately. The report subtracts **CNN error** from **CNN + self-attention error**, so a negative difference favors self-attention.
 3. Check the per-seed differences and [uncertainty intervals](docs/reproducing.md#read-the-reports). The intervals describe variation across cases. Three seeds give limited information about variation across training runs.
 
-For a new prediction with the full study's seed 42 pair, replace `--weights runs/smoke` with `--weights runs/self-attention` and choose a new plot filename. The [prediction guide](docs/reproducing.md#predict-on-another-machine) covers saved inputs, per-head attention maps and CPU timing.
+For a new prediction with the full study's seed 42 pair, replace `--weights runs/smoke` with `--weights runs/self-attention` and choose a new plot filename. The [prediction guide](docs/reproducing.md#predict-on-another-machine) covers saved inputs, shape warnings and per-head attention maps.
 
 ## Find the code
 
@@ -165,8 +185,7 @@ For a new prediction with the full study's seed 42 pair, replace `--weights runs
 | Check force reconstruction | [forces.py](neurafoil/data/forces.py) |
 | Build inputs and normalize the training split | [dataset.py](neurafoil/data/dataset.py), [normalization.py](neurafoil/data/normalization.py) |
 | Inspect the network and objective | [model.py](neurafoil/model.py), [training.py](neurafoil/training.py) |
-| Check long-range sensitivity | [diagnostics.py](neurafoil/diagnostics.py) |
-| Predict and compare | [inference.py](neurafoil/inference.py), [evaluation.py](neurafoil/evaluation.py), [metrics.py](neurafoil/metrics.py) |
+| Predict, compare and check long-range sensitivity | [inference.py](neurafoil/inference.py), [evaluation.py](neurafoil/evaluation.py), [metrics.py](neurafoil/metrics.py) |
 | Plot the grid, dataset and predictions | [plotting.py](neurafoil/plotting.py) |
 | Review numerical examples and end-to-end checks | [Unit tests](tests/unit), [Integration tests](tests/integration) |
 

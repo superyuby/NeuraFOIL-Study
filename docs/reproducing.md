@@ -17,6 +17,22 @@ For an independent pip environment, activate a fresh virtual environment, instal
 
 Keep the source revision, `uv.lock`, prepared manifest and `run.json` with your results. If you used pip, also save `python -m pip freeze` from that environment. Record the Python version, device and driver where applicable. Even with the same package versions, devices and numerical kernels can produce different floating-point results.
 
+## Verify the recorded results
+
+The README uses the six fits from [v0.4.0](https://github.com/superyuby/NeuraFOIL-Study/tree/v0.4.0). The [run configuration](../results/run.json), [split lists](../results/splits.json), [validation scores](../results/val.csv) and [test scores](../results/test.csv) are unchanged from that tag. In the archived configuration, `cp_x` is the old name for `station_grid`. Seed 42 divides the 800 development cases into training and validation. The 200 test cases come from the source manifest.
+
+1. In `test.csv`, pair the two rows for each seed. The columns `cp`, `cf`, `cl` and `cd` hold MAEs in physical units. For each column, average the three CNN scores and the three attention scores separately.
+2. Compute `100 × (attention mean / CNN mean − 1)` before rounding. For the plot, apply the same formula within each seed. With the plotting extra installed, run `python results/plot_seeds.py` to rebuild [seeds.png](../results/seeds.png) in place.
+3. For the original [training curves](https://github.com/superyuby/NeuraFOIL-Study/blob/v0.4.0/results/training.png), histories and per-case differences, use the tagged archive. The commands below check the saved reports and 33,000 history rows using NumPy alone. Run them from a Git checkout with the tag available and a fresh destination path.
+
+```sh
+git worktree add --detach ../neurafoil-reference v0.4.0
+cd ../neurafoil-reference
+python -m scripts.verify_results
+```
+
+The archive contains per-case differences for Cp, Cf and Cd. It records lift per model, so the seed comparison for lift uses the six CSV rows. [New reports](#read-the-reports) also include per-case lift differences. Checking the saved numbers requires no training. Repeating the experiment needs the CFD data and new fits.
+
 ## Prepare AirfRANS
 
 The input is the original [OF_dataset.zip](https://data.isir.upmc.fr/extrality/NeurIPS_2022/OF_dataset.zip) from [AirfRANS](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset). The cropped VTK release lacks the OpenFOAM files used here.
@@ -137,9 +153,9 @@ python study.py --check
 python study.py
 ```
 
-The check validates the split sizes, verifies that the held-out files are present and undamaged, and loads only training and validation arrays. Custom training seeds must be distinct integers from 0 to 4,294,967,295. It prints a plan without creating a run folder or importing PyTorch. If PyTorch is absent, its version appears as `unavailable`. Training checks the requested device before creating the run folder.
+The check validates split sizes, archive checksums and required field names. It parses array values only for training and validation. Custom training seeds must be distinct integers from 0 to 4,294,967,295. It prints a plan without creating a run folder or importing PyTorch. If PyTorch is absent, its version appears as `unavailable`. Training checks the requested device before creating the run folder.
 
-**Split identity.** The plan records `split_ids_sha256` for the three ordered case lists. The cached split used for the force checks has digest `7c8f3358de443ad79bc2792c8dc0ec6dda39ec9ff7bc9a654391bda0a1e6c22b`. Treat it as a study-specific split until verified against the original AirfRANS manifest. The earlier app used a different partition. To check exact membership and order for seed 42, run this Python snippet from the checkout with the original dataset available.
+**Split identity.** The plan records `split_ids_sha256` for the three ordered case lists. The [recorded split](../results/splits.json) used for the scores, dataset plot and force checks has digest `7c8f3358de443ad79bc2792c8dc0ec6dda39ec9ff7bc9a654391bda0a1e6c22b`. Treat it as a study-specific split until verified against the original AirfRANS manifest. The earlier app used a different partition. To check exact membership and order for seed 42, run this Python snippet from the checkout with the original dataset available.
 
 ```python
 from pathlib import Path
@@ -152,7 +168,7 @@ actual = read_manifest(Path("data/chebyshev-v2/manifest.json"), prepared=True)
 print({split: actual[split] == names for split, names in expected.items()})
 ```
 
-By default, `compare.py` scores every seed in the study’s `run.json`, or seed 42 without that file. While a study is still running, use `--seeds` to pick finished seeds for a validation comparison. With `--split test`, this plan also determines which pairs must finish before the first test file is opened, even when requesting a subset of seeds. For standalone weights without a study plan, only the requested pairs are checked. Validation comparisons and `predict.py --both` also require a completed, matched pair for every requested seed.
+By default, `compare.py` scores every seed in the study’s `run.json`. Standalone weights without a plan default to seed 42. A malformed plan or a broken link stops automatic seed selection. While a study is still running, use `--seeds` to pick finished seeds for a validation comparison. With `--split test`, this plan also determines which pairs must finish before any test array is scored, even when requesting a subset of seeds. For standalone weights without a study plan, only the requested pairs are checked. Validation comparisons and `predict.py --both` also require a completed, matched pair for every requested seed.
 
 To fit only one encoder, pass `--no-self-attention` for the CNN or `--self-attention` for the augmented CNN. The shorter spellings `--no-attention` and `--attention` are aliases for the same boolean. All three commands (`train.py`, `study.py`, `predict.py`) accept the `--both` shortcut. A single-encoder study skips comparison. Checkpoints from the former attention-pooling experiment are incompatible.
 
@@ -195,9 +211,13 @@ After the previous process exits, repeat the study command with the same device 
 python study.py --device mps --resume
 ```
 
-Run metadata in `run.json` includes the variants, package source fingerprint, preprocessing metadata, optimization settings, NumPy and PyTorch versions, and a fingerprint of the split lists and training and validation arrays. This includes local edits to the package. Archive the matching source revision alongside the report. The fingerprints can detect changes but cannot recreate the files. If the package source has changed since launch, automatic scoring stops. Restore the matching version and use `--resume --check` to verify the plan before resuming.
+Run metadata in `run.json` includes the variants, package source fingerprint, preprocessing metadata, optimization settings, NumPy and PyTorch versions, and a fingerprint of the split lists and training and validation arrays. This includes local edits to the package. Archive the matching source revision alongside the report. If the package source has changed since launch, automatic scoring stops. Restore the matching version and use `--resume --check` to verify the plan before resuming.
 
-After epoch 1, every 50 epochs and at the final epoch, the command publishes a CSV history and a `.resume.pt` snapshot with current weights, the corresponding best checkpoint, optimizer, scheduler and random states. On resume, the saved history and its best checkpoint are restored together. Epochs after that snapshot are replayed. Completed fits skip further optimization. Before the first snapshot, an interrupted fit starts from its seed. Resume stops if a history or best checkpoint lacks its recovery snapshot, or if a snapshot conflicts with completed weights. If a file of a fit is damaged, delete its `.pt`, `.resume.pt` and `.csv` files and resume. That fit then starts again from its seed. Keep the whole run folder together. Use a fresh `--out` directory for different settings. Floating-point results may vary across devices and PyTorch versions.
+Freshly prepared cases with identical training and validation arrays retain the same data fingerprint when manifest checksums are added. Scoring also recognizes older fingerprints that included checksums if the original checksum list still matches. When `test.csv` already records a `split_sha256`, both scoring commands check the test cases against it before predicting. Without a recorded fingerprint, the first test evaluation has no previous result to check against.
+
+After epoch 1, every 50 epochs and at the final epoch, the command publishes a CSV history and a `.resume.pt` snapshot with current weights, the corresponding best checkpoint, optimizer, scheduler and random states. On resume, the saved history and its best checkpoint are restored together. Epochs after that snapshot are replayed. Completed fits skip further optimization. Before the first snapshot, an interrupted fit starts from its seed. Resume stops if a history or best checkpoint lacks its recovery snapshot, or if a snapshot conflicts with completed weights.
+
+If a file is damaged, first back up the entire run folder. With a matching, intact `.resume.pt`, move only the damaged best checkpoint or history CSV out of the folder and resume. The snapshot contains both. If the snapshot itself is damaged, restore a matching backup or start a fresh run in another folder. Keep any usable weights. Use a fresh `--out` directory for different settings.
 
 ### Read the reports
 
@@ -212,7 +232,13 @@ After all fits finish, the [report writer](../neurafoil/report.py) produces the 
 | `val_cl.csv` | `test_cl.csv` | Change in absolute Cl error by case and seed |
 | `val_cd.csv` | `test_cd.csv` | Change in absolute Cd error by case and seed |
 
-The per-model CSVs distinguish the best validation epoch from the total completed epochs. They include the loss identifier, four target scales, best validation loss and fingerprints of the weights, training data, scored split and source code used for training and evaluation. To check a validation row, substitute its four MAEs and scales into the training objective above. The result should match `best_val_loss` up to floating-point rounding. Before scoring, `compare.py` and `study.py` do this check for every model and stop if the loss has changed by more than 5%, because the code then no longer matches the weights. `predict.py` has no validation cases for this check. After editing the code, run `compare.py` once with the same `--weights`. It needs both models of a seed and the prepared cases. On resume, identical reports are preserved and missing files can be regenerated. A conflicting report stops publication for that split and leaves the existing files intact.
+The per-model CSVs distinguish the best validation epoch from the total completed epochs. They include the loss identifier, four target scales, best validation loss and fingerprints of the weights, training data, scored split and source code used for training and evaluation. To check a validation row, substitute its four MAEs and scales into the training objective above. The result should match `best_val_loss` up to floating-point rounding.
+
+Before scoring, `compare.py` and `study.py` recompute validation loss for every required model. A nonfinite loss or a difference greater than 5% of the saved loss stops scoring. This tolerance allows for numerical differences across devices. A smaller difference can still hide a large change in one coefficient. Check the per-metric errors and source fingerprints as well.
+
+`predict.py` has no validation cases for this check. After editing the code, run `compare.py` once with the same `--weights`. It needs both models of a seed and the prepared cases. On resume, identical reports are preserved and missing files can be regenerated. A conflicting report stops publication for that split and leaves the existing files intact.
+
+The percentage change compares the mean error of the attention models with the mean error of the CNNs. Divide the first mean by the second, subtract 1 and multiply by 100. A seed with a large CNN error can strongly affect that percentage. Read the number of seeds favoring attention alongside it.
 
 For each case, the [estimator](../neurafoil/metrics.py) averages absolute errors over both surfaces and all stations for each field. It computes the paired error difference for Cp, Cf, Cl and Cd, averages across seeds within each case and resamples cases 5,000 times. Each interval describes variation across cases for the fitted models. It excludes retraining uncertainty and does not provide a simultaneous guarantee for multiple metrics. Report both field outcomes, even if they disagree. Three seeds offer limited precision on variation due to training randomness.
 
@@ -220,7 +246,7 @@ The leading-edge error compares predicted and true minimum Cp for each surface s
 
 ### Check distant sensitivity
 
-The [validation diagnostic](../neurafoil/diagnostics.py) adds a smooth bump to the upper surface within the first 10% of the interval. Its peak height is 0.001 chord at 5%. The lower surface, flow conditions and physical station coordinates stay fixed. In evaluation mode, the diagnostic measures the mean absolute changes in predicted Cp and Cf on both surfaces over the last 30% of the interval.
+The [validation check](../neurafoil/evaluation.py) adds a smooth bump to the upper surface within the first 10% of the interval. Its peak height is 0.001 chord at 5%. The lower surface, flow conditions and physical station coordinates stay fixed. The check reuses the ordinary validation predictions and measures the mean absolute changes in predicted Cp and Cf on both surfaces over the last 30% of the interval.
 
 These regions lie beyond the CNN receptive field, so its distant response should be zero up to numerical precision. A response demonstrates a path for information to travel. Even a randomly initialized global mixer can produce one. The diagnostic has no new CFD labels and gives no evidence that the changed prediction is physically correct. Inspect held-out field errors separately.
 
@@ -236,13 +262,13 @@ For a prepared case, use `--input "case.npz"` in place of the NACA and flow opti
 
 The training simulations cover angles from -5° to 15° and Reynolds numbers from 2 to 6 million. Outside that range, the command prints a warning because the results can be far off. For a symmetric airfoil between -15° and -5°, the warning is only a precaution, because training also uses reflected cases. A single model whose training is not marked as finished also gives a warning.
 
-The command also warns about shapes unlike the training airfoils. Those are 5 to 20% thick. The four-digit ones have up to 7% camber, highest at 15 to 70% of the chord. The five-digit ones have a first digit up to 4, their highest camber at 15% of the chord or later, and no reflex, which is a camber line that bends up near the tail. For a file, the command checks the thickness, the nose, the tail and whether any height is far from the training data, but not the camber line. Give heights as fractions of the chord, with the tail at height zero. The models are very sensitive to a shift: moving the test airfoils up by 0.0001 chords made the pressure error 3 to 11 times larger, and the warning only starts at about 0.0002 chords.
+The shape check expects roughly 5–20% thickness. For NACA codes it accepts symmetric profiles, four-digit profiles with up to 7% camber at 20–70% chord, and non-reflex five-digit codes with first digit 1–4 and second digit 3–5. A reflex camber line bends up near the tail. These are conservative screening thresholds. The training parameters vary continuously.
 
-For NACA inputs, prediction uses the same trailing-edge sampling convention as the web and iPhone apps. CFD preprocessing extends the last wall-face height to the edge. For the analytic profile, the predictor estimates this height on each side at a distance of 0.000354 chords from the tip, the median across 1,440 training surfaces. An outline from an `--input` file whose surfaces do not end flat is converted in the same way. The sampling plot shows the closed outline. Use `--save` to record the exact model inputs for reuse with `--input`.
+For a file, the command checks the thickness, the nose, the tail and whether any height is far from the training data, but not the camber line. Give heights as fractions of the chord, with the tail at height zero. The final three samples can repeat the last wall height. The command estimates the tip height by extending the midline from the preceding two stations. A vertical offset above 0.00005 chord in either direction triggers a warning. This is a screening rule for the study grid. It cannot certify accuracy for a new shape.
 
-The output includes the geometry and flow plus `cp`, `cf` and `coeffs` prefixed with `cnn_` or `self_attention_`. Only the augmented model emits `self_attention_weights` with shape `[4, 200, 200]` for one case. Each row represents a target station and sums to one over source stations. With the optional `plot` extra, add `--plot runs/example.png` to see the traces and a heatmap averaged over heads. The axes use physical chord positions. The highest 2% of the weights share the brightest color, so that a few peaks do not darken the rest. Use the saved per-head maps to inspect differences hidden by averaging. These weights describe feature mixing. They cannot establish physical causation.
+For NACA inputs, prediction uses the same trailing-edge sampling convention as the web and iPhone apps. CFD preprocessing extends the last wall-face height to the edge. For the analytic profile, the predictor estimates this height on each side at a distance of 0.000354 chords from the tip, the median across 1,440 training surfaces. For `--input`, this conversion runs only when both tip heights are within $10^{-7}$ chord of zero and the preceding station still separates the two surfaces. It leaves prepared and open tails unchanged, even if the last two samples differ slightly. The sampling plot shows the closed outline. Use `--save` to record the exact model inputs for reuse with `--input`.
 
-Use `python predict.py --both --benchmark` to print the PyTorch version, CPU intra-op thread count, parameter counts and median CPU latency for each model on the same case. The command alternates model order, performs five warm-ups, then times 30 single-case predictions per variant. It includes normalization and conversion back to physical units and excludes file loading, geometry generation, maps and plotting. Record the CPU model alongside the timing output. This benchmark does not measure MPS or Core ML deployment speed.
+The output includes the geometry and flow plus `cp`, `cf` and `coeffs` prefixed with `cnn_` or `self_attention_`. Only the augmented model emits `self_attention_weights` with shape `[4, 200, 200]` for one case. Each row represents a target station and sums to one over source stations. With the optional `plot` extra, add `--plot runs/example.png` to see the traces and a heatmap averaged over heads. The axes use physical chord positions. The color scale normally ends at the 98th percentile so a few peaks do not darken the rest. If that percentile is zero, the scale uses the maximum weight. Use the saved per-head maps to inspect differences hidden by averaging. These weights describe feature mixing. They cannot establish physical causation.
 
 ## Development checks
 
