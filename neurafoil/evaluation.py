@@ -7,6 +7,7 @@ pair.
 
 import hashlib
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +19,7 @@ from .data.normalization import same_stats, target_scales, training_stats
 from .diagnostics import distant_response
 from .inference import Checkpoint, load_checkpoints, predict_cases
 from .metrics import PAIRED_METRICS, ErrorArrays, Row, error_metrics
-from .model import AirfoilCpNet
+from .model import AirfoilCpNet, Predictions
 from .provenance import (
     data_fingerprint,
     source_fingerprint,
@@ -26,6 +27,7 @@ from .provenance import (
     validate_distinct_inputs,
     validate_seeds,
 )
+from .training import objective
 
 
 def errors(model: AirfoilCpNet, stats: TensorMap, cases: TensorMap) -> tuple[dict[str, float], ErrorArrays]:
@@ -116,6 +118,40 @@ def _validated_pairs(folder: Path, seeds: list[int], split: str) -> dict[int, di
     return pairs
 
 
+def _check_saved_loss(pairs: dict[int, dict[str, Checkpoint]], stats: TensorMap, cases: TensorMap) -> None:
+    """Stop if the current code no longer gives the validation loss saved during training.
+
+    A small edit, for example another activation function, can still load the old weights and then
+    give wrong predictions. Editing a comment changes nothing here and is fine.
+
+    Args:
+        pairs: The trained models by seed.
+        stats: The averages and scales they share.
+        cases: The validation cases.
+
+    Raises:
+        ValueError: If a model gives another loss than it did in training.
+    """
+
+    def scaled(values: TensorMap) -> Predictions:
+        return (
+            values["cp"] / stats["cp_scale"],
+            values["cf"] / stats["cf_scale"],
+            values["coeffs"] / stats["coeff_scale"],
+        )
+
+    for seed, pair in pairs.items():
+        for name, fit in pair.items():
+            loss = objective(scaled(predict_cases(fit.model, stats, cases)), scaled(cases)).item()
+            # NVIDIA GPUs calculate convolutions with fewer digits, which can change the loss by
+            # about 1%.
+            if not math.isclose(loss, fit.val_loss, rel_tol=0.05):
+                raise ValueError(
+                    f"Seed {seed} {name} had a validation loss of {fit.val_loss:.5f} in training and has "
+                    f"{loss:.5f} now. Restore the code that trained it."
+                )
+
+
 def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[list[Row], ErrorArrays]:
     """Score all models and compare each pair case by case.
 
@@ -134,7 +170,7 @@ def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[li
         negative number means that self-attention was better on that case.
 
     Raises:
-        ValueError: If the models, the data or the settings do not belong together.
+        ValueError: If the models, the data, the settings or the code do not belong together.
     """
     validate_seeds(seeds)
     if split not in ("val", "test"):
@@ -152,11 +188,13 @@ def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[li
     validation = read_cases(data, "val")
     if recipe["data_sha256"] != data_fingerprint(data, train, validation):
         raise ValueError("Checkpoint data fingerprint does not match the training and validation data")
+    val_cases = {key: torch.from_numpy(value) for key, value in validation.items()}
+    _check_saved_loss(pairs, stats, val_cases)
 
     # Load the cases we want to score. Before using the test cases, make sure that none of them
     # also appears in training or validation.
     if split == "val":
-        cases = {key: torch.from_numpy(value) for key, value in validation.items()}
+        cases = val_cases
     else:
         cases = read_split(data, split)
         validate_distinct_inputs(train=train, val=validation, test=cases)

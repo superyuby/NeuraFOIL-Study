@@ -333,6 +333,14 @@ class PredictionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "data fingerprint"):
                 evaluation.evaluate(data, self.folder, [42], "test")
 
+    def test_changed_model_code_is_noticed_before_loading_test_cases(self) -> None:
+        # A model without its activation functions still accepts the old weights.
+        with (
+            patch("neurafoil.model.F.gelu", lambda x, approximate="none": x),
+            self.assertRaisesRegex(ValueError, "Restore the code"),
+        ):
+            evaluation.evaluate(self.folder, self.folder, [42], "test")
+
     def test_rejects_mislabeled_checkpoint(self) -> None:
         # Save the CNN under the name of another variant and another seed.
         with tempfile.TemporaryDirectory() as tmp:
