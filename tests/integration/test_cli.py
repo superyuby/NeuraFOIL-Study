@@ -87,7 +87,8 @@ class CommandTest(unittest.TestCase):
         # A symlink is a file that points to another file. Here, the figure points to the archive,
         # so writing one would overwrite the other.
         with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "new.npz"
+            # Windows can shorten the name of the temporary folder, which would give this file two paths.
+            target = Path(tmp).resolve() / "new.npz"
             image = Path(tmp) / "figure.png"
             try:
                 image.symlink_to(target)
