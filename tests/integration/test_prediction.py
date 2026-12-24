@@ -1,6 +1,7 @@
 """Verify inference from a matched pair trained on synthetic Chebyshev cases."""
 
 import io
+import re
 import shutil
 import tempfile
 import unittest
@@ -112,6 +113,19 @@ class PredictionTest(unittest.TestCase):
             with self.subTest(options=options), redirect_stderr(io.StringIO()) as errors:
                 predict.main(["--weights", str(self.folder), *options])
                 self.assertEqual("outside the training range" in errors.getvalue(), expected)
+
+    def test_unfinished_weights_give_a_warning(self) -> None:
+        # The shared model was trained for one epoch. Pretend that the plan had one epoch, then two.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cnn_42.pt"
+            state = torch.load(self.folder / path.name, map_location="cpu", weights_only=True)
+            for epochs, expected in ((1, []), (2, ["weights from epoch 1 of 2"])):
+                state["recipe"]["epochs"] = epochs
+                torch.save(state, path)
+                with self.subTest(epochs=epochs), redirect_stderr(io.StringIO()) as errors:
+                    predict.main(["--weights", tmp])
+                    warnings = re.findall(r"weights from epoch \d+ of \d+", errors.getvalue())
+                    self.assertEqual(warnings, expected)
 
     def test_cpu_benchmark_reports_both_model_sizes(self) -> None:
         output = io.StringIO()

@@ -6,6 +6,7 @@ back to real values.
 """
 
 import math
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from pickle import UnpicklingError
@@ -122,7 +123,7 @@ def _load_checkpoint(folder: Path, *, attention: bool, seed: int) -> Checkpoint:
 def load_model(
     folder: Path = DEFAULT_WEIGHTS, *, attention: bool = False, seed: int = 42
 ) -> tuple[AirfoilCpNet, TensorMap]:
-    """Load a single checkpoint on the CPU in evaluation mode.
+    """Load a single checkpoint on the CPU in evaluation mode, with a warning if it is unfinished.
 
     Args:
         folder: The folder with the trained models.
@@ -133,6 +134,15 @@ def load_model(
         The model, and the averages and scales it needs.
     """
     checkpoint = _load_checkpoint(folder, attention=attention, seed=seed)
+    # Training saves the best weights as it goes, so the file exists long before training is over.
+    epochs = checkpoint.recipe["epochs"]
+    if checkpoint.completed_epochs != epochs:
+        print(
+            f"Warning: the training of {checkpoint_path(folder, attention=attention, seed=seed)} is not "
+            f"marked as finished (weights from epoch {checkpoint.best_epoch} of {epochs}). The results can "
+            "be far off.",
+            file=sys.stderr,
+        )
     return checkpoint.model, checkpoint.stats
 
 

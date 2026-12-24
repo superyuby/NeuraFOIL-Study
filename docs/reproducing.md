@@ -234,7 +234,7 @@ python predict.py --both --weights runs/self-attention --seed 42 --naca 2412 --a
 
 For a prepared case, use `--input "case.npz"` in place of the NACA and flow options. Its `station_grid` must match the checkpoint. Chebyshev models also need the scalar `x_le`. The [NACA generator](../neurafoil/data/naca.py) offsets thickness normal to the camber line, closes the trailing edge and splits the contour at the actual nose.
 
-The training simulations cover angles from -5° to 15° and Reynolds numbers from 2 to 6 million. Outside that range, the command prints a warning because the results can be far off. For a symmetric airfoil between -15° and -5°, the warning is only a precaution, because training also uses reflected cases.
+The training simulations cover angles from -5° to 15° and Reynolds numbers from 2 to 6 million. Outside that range, the command prints a warning because the results can be far off. For a symmetric airfoil between -15° and -5°, the warning is only a precaution, because training also uses reflected cases. A single model whose training is not marked as finished also gives a warning.
 
 For NACA inputs, prediction uses the same trailing-edge sampling convention as the web and iPhone apps. CFD preprocessing extends the last wall-face height to the edge. For the analytic profile, the predictor estimates this height on each side at a distance of 0.000354 chords from the tip, the median across 1,440 training surfaces. The sampling plot shows the closed outline. Use `--save` to record the exact model inputs for reuse with `--input`.
 
