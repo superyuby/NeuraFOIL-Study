@@ -16,6 +16,7 @@ import json
 import logging
 import math
 import tempfile
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -248,7 +249,7 @@ def preprocess(
                         cf=sample["cf"],
                         coeffs=sample["coeffs"],
                     )
-                except (ValueError, KeyError, IndexError, OSError) as exc:
+                except (ValueError, KeyError, IndexError, OSError, EOFError, zlib.error) as exc:
                     # Repeat the error with the case name in front, so you know which case is
                     # broken.
                     raise ValueError(f"{name}: {exc}") from exc

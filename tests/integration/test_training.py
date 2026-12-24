@@ -116,7 +116,7 @@ class TrainingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
             write_training_cases(data)
-            (data / "held_out.npz").touch()
+            write_fixture(data, "held_out", 14)
             output = data / "study"
             errors = io.StringIO()
             with (
@@ -241,6 +241,14 @@ class TrainingTest(unittest.TestCase):
                 run([43], resume=True)
                 save.assert_not_called()
             snapshot = path.with_suffix(".resume.pt")
+            # Change one byte in the middle of each file.
+            for file in (path, snapshot):
+                content = file.read_bytes()
+                half = len(content) // 2
+                file.write_bytes(content[:half] + bytes([content[half] ^ 1]) + content[half + 1 :])
+                with self.assertRaisesRegex(ValueError, f"{file.name} is damaged"):
+                    run([43], resume=True)
+                file.write_bytes(content)
             state = torch.load(snapshot, weights_only=True)
             weights = state["best_checkpoint"]["model"]
             changed = {**weights, "stage1.conv.weight": weights["stage1.conv.weight"] + 1}

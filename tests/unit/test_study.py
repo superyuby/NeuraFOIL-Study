@@ -161,18 +161,21 @@ class StudyTest(unittest.TestCase):
             (data / "manifest.json").write_text(text, encoding="utf-8")
             self.assertEqual(data_fingerprint(data, train, val), original)
 
-    def test_preflight_requires_held_out_files_but_does_not_read_them(self) -> None:
-        # First the test file is missing, then it exists but is empty. Changing a validation case
-        # must change the data fingerprint but not the scales, which come from the training cases
-        # only.
+    def test_preflight_checks_held_out_files_without_loading_them(self) -> None:
+        # First the test file is missing, then it is empty, then it has no arrays of a case. Changing a
+        # validation case must change the data fingerprint but not the scales, which come from the
+        # training cases only.
         counts = {"full_train": 2, "full_val": 1, "full_test": 1}
         with tempfile.TemporaryDirectory() as tmp, patch("neurafoil.cli.study.EXPECTED_COUNTS", counts):
             data = Path(tmp)
             write_training_cases(data)
             with self.assertRaisesRegex(FileNotFoundError, "held_out"):
                 check_data(data)
-            # This placeholder would fail if preflight tried to load test arrays.
             (data / "held_out.npz").touch()
+            with self.assertRaisesRegex(ValueError, "held_out.npz is damaged"):
+                check_data(data)
+            # This placeholder would fail if preflight tried to load test arrays.
+            np.savez(data / "held_out.npz", placeholder=0)
             first = check_data(data)
             write_fixture(data, "v", 8)
             second = check_data(data)

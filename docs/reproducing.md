@@ -71,7 +71,7 @@ Each file contains the following `float32` arrays.
 
 The three disjoint lists `full_train`, `full_val` and `full_test` use case names without extensions. To move the dataset between machines, copy the complete prepared directory. Supply `--data "path/to/chebyshev-v2"` to training and comparison. No absolute source paths are stored. Both scripts and installed commands resolve default data and output paths from the current working directory.
 
-The [case reader](../neurafoil/data/io.py) rejects complex or nonfinite values, surface crossings larger than $10^{-7}$ chord, sine and cosine pairs whose squared length differs from one by more than $10^{-5}$, and nonpositive Reynolds numbers. For newly prepared data, full reads also verify each case against its manifest checksum. Older datasets remain usable without those checksums. For either format, the study rejects repeated geometry and flow inputs across the cases loaded so far.
+The [case reader](../neurafoil/data/io.py) rejects damaged files, complex or nonfinite values, surface crossings larger than $10^{-7}$ chord, sine and cosine pairs whose squared length differs from one by more than $10^{-5}$, and nonpositive Reynolds numbers. For newly prepared data, full reads also verify each case against its manifest checksum. Older datasets remain usable without those checksums. For either format, the study rejects repeated geometry and flow inputs across the cases loaded so far.
 
 The fifth input channel and the force calculation use physical x/c. Use `physical_stations(station_grid, x_le)` to reconstruct the coordinates for a case or batch.
 
@@ -137,7 +137,7 @@ python study.py --check
 python study.py
 ```
 
-The check validates the split sizes, verifies the presence of the held-out files and loads only training and validation arrays. Custom training seeds must be distinct integers from 0 to 4,294,967,295. It prints a plan without creating a run folder or importing PyTorch. If PyTorch is absent, its version appears as `unavailable`. Training checks the requested device before creating the run folder.
+The check validates the split sizes, verifies that the held-out files are present and undamaged, and loads only training and validation arrays. Custom training seeds must be distinct integers from 0 to 4,294,967,295. It prints a plan without creating a run folder or importing PyTorch. If PyTorch is absent, its version appears as `unavailable`. Training checks the requested device before creating the run folder.
 
 **Split identity.** The plan records `split_ids_sha256` for the three ordered case lists. The cached split used for the force checks has digest `7c8f3358de443ad79bc2792c8dc0ec6dda39ec9ff7bc9a654391bda0a1e6c22b`. Treat it as a study-specific split until verified against the original AirfRANS manifest. The earlier app used a different partition. To check exact membership and order for seed 42, run this Python snippet from the checkout with the original dataset available.
 
@@ -197,7 +197,7 @@ python study.py --device mps --resume
 
 Run metadata in `run.json` includes the variants, package source fingerprint, preprocessing metadata, optimization settings, NumPy and PyTorch versions, and a fingerprint of the split lists and training and validation arrays. This includes local edits to the package. Archive the matching source revision alongside the report. The fingerprints can detect changes but cannot recreate the files. If the package source has changed since launch, automatic scoring stops. Restore the matching version and use `--resume --check` to verify the plan before resuming.
 
-After epoch 1, every 50 epochs and at the final epoch, the command publishes a CSV history and a `.resume.pt` snapshot with current weights, the corresponding best checkpoint, optimizer, scheduler and random states. On resume, the saved history and its best checkpoint are restored together. Epochs after that snapshot are replayed. Completed fits skip further optimization. Before the first snapshot, an interrupted fit starts from its seed. Resume stops if a history or best checkpoint lacks its recovery snapshot, or if a snapshot conflicts with completed weights. Keep the whole run folder together. Use a fresh `--out` directory for different settings. Floating-point results may vary across devices and PyTorch versions.
+After epoch 1, every 50 epochs and at the final epoch, the command publishes a CSV history and a `.resume.pt` snapshot with current weights, the corresponding best checkpoint, optimizer, scheduler and random states. On resume, the saved history and its best checkpoint are restored together. Epochs after that snapshot are replayed. Completed fits skip further optimization. Before the first snapshot, an interrupted fit starts from its seed. Resume stops if a history or best checkpoint lacks its recovery snapshot, or if a snapshot conflicts with completed weights. If a file of a fit is damaged, delete its `.pt`, `.resume.pt` and `.csv` files and resume. That fit then starts again from its seed. Keep the whole run folder together. Use a fresh `--out` directory for different settings. Floating-point results may vary across devices and PyTorch versions.
 
 ### Read the reports
 

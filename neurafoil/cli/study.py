@@ -8,7 +8,7 @@ from typing import Any
 
 from neurafoil.cli import MODEL_ERRORS, print_message
 from neurafoil.cli.variants import add_variant_arguments, selected_variants
-from neurafoil.data.io import read_cases, read_manifest
+from neurafoil.data.io import check_archive, read_cases, read_manifest
 from neurafoil.data.normalization import target_scales, training_stats
 from neurafoil.paths import DEFAULT_DATA, DEFAULT_WEIGHTS, variant_name
 from neurafoil.provenance import data_fingerprint, source_fingerprint, training_recipe, validate_seeds
@@ -23,7 +23,7 @@ LEARNING_RATE = 2e-4
 
 
 def check_data(data: Path) -> dict[str, Any]:
-    """Check training and validation inputs without opening held-out test cases.
+    """Check training and validation inputs without loading held-out test cases.
 
     "Held-out" means kept aside: nobody looks at the test cases until all models are trained.
 
@@ -35,7 +35,7 @@ def check_data(data: Path) -> dict[str, Any]:
 
     Raises:
         FileNotFoundError: If a test case is missing.
-        ValueError: If the groups do not have the expected sizes.
+        ValueError: If the groups do not have the expected sizes or a file is damaged.
     """
     path = data / "manifest.json"
     manifest = read_manifest(path, prepared=True)
@@ -44,10 +44,9 @@ def check_data(data: Path) -> dict[str, Any]:
     if counts != EXPECTED_COUNTS:
         raise ValueError(f"Expected split sizes {EXPECTED_COUNTS}, found {counts}")
 
-    # Only check that the test files exist. Do not open them.
+    # Only check that the test files are there and undamaged. Do not look at their values.
     for name in manifest["full_test"]:
-        if not (data / f"{name}.npz").is_file():
-            raise FileNotFoundError(f"Missing held-out case {name}.npz in {data}")
+        check_archive(data / f"{name}.npz")
 
     # Reading these two groups also runs all the checks in io.py.
     train, val = read_cases(data, "train"), read_cases(data, "val")

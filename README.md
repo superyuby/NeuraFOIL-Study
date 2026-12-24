@@ -106,7 +106,7 @@ The converter saves one compressed file per simulation and a manifest in `data/c
 python study.py --check
 ```
 
-Look for `cnn` and `self_attention` and the following counts. The check reads training and validation arrays and verifies that the test files exist. The test targets stay unopened.
+Look for `cnn` and `self_attention` and the following counts. The check reads training and validation arrays and verifies that the test files are there and undamaged. It does not look at the test values.
 
 | Split | Cases | Purpose |
 |---|---:|---|

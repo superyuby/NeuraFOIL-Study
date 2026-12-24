@@ -59,7 +59,7 @@ class PlottingTest(unittest.TestCase):
         with redirect_stderr(errors), self.assertRaises(SystemExit) as failure:
             main(["dataset", "--data", str(self.root), "--out", str(output)])
         self.assertEqual(failure.exception.code, 2)
-        self.assertIn("zip", errors.getvalue().lower())
+        self.assertIn("a.npz is damaged", errors.getvalue())
         self.assertFalse(output.exists())
 
     def test_dataset_rejects_different_grids_across_splits(self) -> None:

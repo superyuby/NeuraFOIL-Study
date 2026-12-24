@@ -205,6 +205,16 @@ class PredictionTest(unittest.TestCase):
             self.assertIn("Non-finite", errors.getvalue())
             self.assertFalse(output.exists())
 
+    def test_damaged_weights_are_refused(self) -> None:
+        # Change one byte in the middle of the weights. PyTorch alone would load this file.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cnn_42.pt"
+            content = bytearray((self.folder / path.name).read_bytes())
+            content[len(content) // 2] ^= 1
+            path.write_bytes(content)
+            with self.assertRaisesRegex(ValueError, "cnn_42.pt is damaged"):
+                inference.load_model(path.parent)
+
     def test_pair_requires_matching_recipes(self) -> None:
         # Pretend that one of the two models was trained with another number of epochs.
         with tempfile.TemporaryDirectory() as tmp:

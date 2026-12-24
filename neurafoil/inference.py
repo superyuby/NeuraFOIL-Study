@@ -14,6 +14,7 @@ from numpy.typing import ArrayLike
 
 from .data.dataset import TensorMap, features, tensors
 from .data.grid import N_STATIONS
+from .data.io import check_archive
 from .data.normalization import same_stats, validate_stats
 from .model import AirfoilCpNet
 from .paths import DEFAULT_WEIGHTS, checkpoint_path, variant_name
@@ -61,6 +62,7 @@ def _load_checkpoint(folder: Path, *, attention: bool, seed: int) -> Checkpoint:
         ValueError: If the content is invalid or belongs to another model.
     """
     path = checkpoint_path(folder, attention=attention, seed=seed)
+    check_archive(path)
     # weights_only=True refuses to run code hidden in the file. map_location="cpu" makes a model
     # that was trained on a GPU load on any computer.
     checkpoint = torch.load(path, weights_only=True, map_location="cpu")

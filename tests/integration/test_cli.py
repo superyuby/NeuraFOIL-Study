@@ -116,7 +116,7 @@ class CommandTest(unittest.TestCase):
             self.assert_cli_error(predict.main, ["--naca", "invalid"], "NACA")
             with path.open("wb") as stream:
                 np.save(stream, np.zeros(2))
-            self.assert_cli_error(predict.main, ["--input", str(path)], "NPZ archive")
+            self.assert_cli_error(predict.main, ["--input", str(path)], "wrong format")
             np.savez(path, station_grid=np.array(["bad"]))
             self.assert_cli_error(predict.main, ["--input", str(path)], "numeric array")
 

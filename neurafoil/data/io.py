@@ -10,9 +10,8 @@ only make the results a bit wrong, and that is very hard to notice later.
 import hashlib
 import json
 import re
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 
@@ -126,29 +125,45 @@ def case_checksum(sample: dict[str, FloatArray]) -> str:
     return digest.hexdigest()
 
 
-@contextmanager
-def open_archive(path: Path) -> Iterator[np.lib.npyio.NpzFile]:
-    """Close the file even when NumPy fails while parsing a damaged ZIP header.
+def check_archive(path: Path) -> None:
+    """Refuse a damaged .npz or .pt file and name it in the error.
 
-    Use it as ``with open_archive(path) as data:``. The code before "yield" opens the file, and
-    leaving the "with" block closes it. allow_pickle=False refuses files that could run hidden
-    code.
+    Both are ZIP files, which store a checksum of every part. PyTorch does not compare these
+    checksums, so without this check, damaged weights load and give wrong predictions.
+
+    Args:
+        path: The file to check.
+
+    Raises:
+        ValueError: If the file is incomplete, was changed or is not a ZIP file.
+    """
+    with path.open("rb") as stream:
+        try:
+            if ZipFile(stream).testzip() is not None:
+                raise BadZipFile("Wrong checksum")
+        except Exception as exc:
+            # The kind of error depends on where the damage is.
+            raise ValueError(f"{path} is damaged or has the wrong format") from exc
+
+
+def open_archive(path: Path) -> np.lib.npyio.NpzFile:
+    """Check an .npz file for damage and open it.
+
+    Use it as ``with open_archive(path) as data:``. Leaving the "with" block closes the file.
+    allow_pickle=False refuses files that could run hidden code.
 
     Args:
         path: The .npz file.
 
-    Yields:
+    Returns:
         The open archive.
 
     Raises:
-        TypeError: If the file is not an .npz archive.
+        ValueError: If the file is damaged or has the wrong format.
     """
-    with path.open("rb") as stream:
-        data = np.load(stream, allow_pickle=False)
-        if not isinstance(data, np.lib.npyio.NpzFile):
-            raise TypeError(f"{path} must be an NPZ archive")
-        with data:
-            yield data
+    check_archive(path)
+    data: np.lib.npyio.NpzFile = np.load(path, allow_pickle=False)
+    return data
 
 
 def real_array(value: object, key: str) -> FloatArray:
@@ -188,7 +203,8 @@ def read_case(path: Path, *, fields: tuple[str, ...] = tuple(SHAPES)) -> dict[st
         The arrays by name.
 
     Raises:
-        ValueError: If an array is missing, has the wrong shape or is physically impossible.
+        ValueError: If the file is damaged, or an array is missing, has the wrong shape or is
+            physically impossible.
     """
     if not fields or not set(fields).issubset(SHAPES):
         raise ValueError(f"Select one or more fields from {tuple(SHAPES)}")

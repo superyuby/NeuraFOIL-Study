@@ -11,10 +11,11 @@ from typing import Any
 import numpy as np
 
 from neurafoil.data.grid import CHEBYSHEV, UNIFORM, chebyshev_grid, physical_stations, validate_grid
-from neurafoil.data.io import read_cases, read_manifest
+from neurafoil.data.io import read_case, read_cases, read_manifest
 from neurafoil.data.naca import generate_naca_geometry, generate_naca_sample
 from neurafoil.data.openfoam import WallFields
 from neurafoil.data.preprocessing import prepare_case
+from tests.fixtures import write_fixture
 
 
 # Tests for the 200 stations and for the airfoil shapes drawn from a NACA code.
@@ -187,6 +188,19 @@ class SamplingTest(unittest.TestCase):
 
 # Tests for loading prepared cases and for refusing damaged ones.
 class ArchiveTest(unittest.TestCase):
+    def test_damaged_files_are_named(self) -> None:
+        # An empty file, a text file, half of an archive and an archive with one changed byte.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a.npz"
+            write_fixture(path.parent, "a", 4)
+            content = path.read_bytes()
+            half = len(content) // 2
+            changed = content[:half] + bytes([content[half] ^ 1]) + content[half + 1 :]
+            for damaged in (b"", b"text", content[:half], changed):
+                path.write_bytes(damaged)
+                with self.subTest(size=len(damaged)), self.assertRaisesRegex(ValueError, "a.npz is damaged"):
+                    read_case(path)
+
     def test_prepared_cases_reject_a_collapsed_chord(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

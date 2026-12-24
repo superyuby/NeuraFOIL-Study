@@ -27,6 +27,7 @@ from torch import Tensor
 from torch.utils.data import DataLoader
 
 from .data.dataset import Cases, Sample, read_split, tensors
+from .data.io import check_archive
 from .data.normalization import Stats, training_stats
 from .model import AirfoilCpNet, Predictions
 from .paths import checkpoint_path
@@ -220,6 +221,7 @@ def _load_recovery(
             and config["attention"] is attention
         )
 
+    check_archive(progress)
     # weights_only=True refuses to run code hidden in the file. Loading an untrusted file without
     # it is unsafe.
     state: dict[str, Any] = torch.load(progress, map_location="cpu", weights_only=True)
@@ -258,6 +260,7 @@ def _load_recovery(
         raise ValueError(f"Best checkpoint disagrees with the history in {progress}")
     # The best weights are also stored in their own file. Check that one as well.
     if output.exists():
+        check_archive(output)
         published = torch.load(output, map_location="cpu", weights_only=True)
         # The file says that training is finished. Then the snapshot must be finished too, and
         # both must hold exactly the same weights.

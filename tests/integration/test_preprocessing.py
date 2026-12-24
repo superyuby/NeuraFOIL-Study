@@ -344,7 +344,8 @@ class RawPipelineTest(unittest.TestCase):
                     preprocess(root, root / "invalid", surface_cache=root)
 
     def test_failed_case_does_not_publish_a_partial_dataset(self) -> None:
-        # The third case is in the manifest, but its files are missing.
+        # The third case is in the manifest, but its files are missing. Then one of them is cut off or has
+        # invalid compressed data.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             names = [f"airFoil2D_SST_2_0_{i}" for i in range(3)]
@@ -355,6 +356,12 @@ class RawPipelineTest(unittest.TestCase):
                 write_case(root / name)
             with self.assertRaisesRegex(ValueError, names[-1]):
                 preprocess(root, root / "prepared")
+            write_case(root / names[-1])
+            points = root / names[-1] / "constant/polyMesh/points.gz"
+            for damaged in (points.read_bytes()[:-20], b"\x1f\x8b\x08" + bytes(7) + b"\xff"):
+                points.write_bytes(damaged)
+                with self.assertRaisesRegex(ValueError, names[-1]):
+                    preprocess(root, root / "prepared")
             self.assertFalse((root / "prepared").exists())
 
     def test_rejects_mixed_grids(self) -> None:
