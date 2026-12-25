@@ -277,6 +277,26 @@ The [validation check](../neurafoil/evaluation.py) adds a smooth bump to the upp
 
 These regions lie beyond the CNN receptive field, so its distant response should be zero up to numerical precision. A response demonstrates a path for information to travel. Even a randomly initialized global mixer can produce one. The diagnostic has no new CFD labels and gives no evidence that the changed prediction is physically correct. Inspect held-out field errors separately.
 
+## Reference checkpoint bundle
+
+The v0.5.0 bundle pairs the six best models from the v0.4.0 study with the current checkpoint format. The numerical weights are unchanged. Use checkpoints with `station_grid` in their normalization statistics. The original ZIP used `cp_x`, a name that still appears in the historical training record. The archive contains both variants for seeds 42, 43 and 44, plus the recorded `run.json` and `test.csv`. The fitted normalization is included. Training snapshots and the CFD data stay outside the archive.
+
+**Using an existing bundle.** Put `NeuraFOIL-Weights-v0.5.0.zip` and `NeuraFOIL-Weights-v0.5.0.zip.sha256` from the same trusted source in `dist/`. Check the digest first. On macOS or Linux, the following commands verify it, extract into a fresh directory and run both models. On Windows, compare `Get-FileHash dist/NeuraFOIL-Weights-v0.5.0.zip -Algorithm SHA256` with the checksum file before running the two Python commands separately.
+
+```sh
+(cd dist && shasum -a 256 -c NeuraFOIL-Weights-v0.5.0.zip.sha256) &&
+    python -m zipfile -e dist/NeuraFOIL-Weights-v0.5.0.zip runs/reference &&
+    python predict.py --both --weights runs/reference --seed 42 --naca 2412 --aoa 5 --re 3000000
+```
+
+For the [exploratory checks](#exploratory-field-checks), use `--weights runs/reference` with the matching prepared dataset.
+
+**Building the bundle.** From a checkout with the six reference checkpoints in the current format, run the following command using fresh output paths. The [packaging script](../scripts/package_weights.py) checks the fitted pairs, training recipe, epochs, validation losses and model fingerprints against the study records before writing the ZIP and its checksum. It does not publish either file.
+
+```sh
+python -m scripts.package_weights --weights runs/self-attention --out dist/NeuraFOIL-Weights-v0.5.0.zip
+```
+
 ## Predict on another machine
 
 Copy the best checkpoints for a seed (for example `cnn_42.pt` and `self_attention_42.pt`) into the same folder and pass that folder with `--weights`. Keep the matching source version and run settings. Predictions load on CPU. This example uses the default run directory.

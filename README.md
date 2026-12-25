@@ -141,6 +141,14 @@ python -m unittest -v tests.integration.test_training.TrainingTest.test_short_st
 
 Look for **OK**. The test trains both variants for one epoch, checks the reports and verifies that resuming skips completed fits. Its temporary files disappear when the test ends. You can stop here if you only wanted to check the installation.
 
+### Try a trained pair
+
+If you have the [reference checkpoint bundle](docs/reproducing.md#reference-checkpoint-bundle), verify its checksum and extract it to `runs/reference`. You can then predict on a NACA 2412 at 5° and Re = 3 million without downloading AirfRANS or training a model.
+
+```sh
+python predict.py --both --weights runs/reference --seed 42 --naca 2412 --aoa 5 --re 3000000
+```
+
 ## 3. Prepare AirfRANS
 
 AirfRANS contains 1,000 computational fluid dynamics (CFD) simulations. If you already have `data/chebyshev-v2`, skip the conversion and run the check below.
