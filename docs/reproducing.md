@@ -21,7 +21,7 @@ Keep the source revision, `uv.lock`, prepared manifest and `run.json` with your 
 
 The README uses the six fits from [v0.4.0](https://github.com/superyuby/NeuraFOIL-Study/tree/v0.4.0). The [run configuration](../results/run.json), [split lists](../results/splits.json), [validation scores](../results/val.csv) and [test scores](../results/test.csv) are unchanged from that tag. In the archived configuration, `cp_x` is the old name for `station_grid`. Seed 42 divides the 800 development cases into training and validation. The 200 test cases come from the source manifest.
 
-1. In `test.csv`, pair the two rows for each seed. The columns `cp`, `cf`, `cl` and `cd` hold MAEs in physical units. For each column, average the three CNN scores and the three attention scores separately.
+1. In `test.csv`, pair the two rows for each seed. The columns `cp`, `cf`, `cl` and `cd` hold MAEs in physical units. For each column, average the three CNN scores and the three attention scores separately. Compute the sample standard deviation of each triple with a denominator of two. Multiply both statistics for Cf and Cd by 10⁵ for display. The ± values describe the spread of the three runs.
 2. Compute `100 × (attention mean / CNN mean − 1)` before rounding. For the plot, apply the same formula within each seed. With the plotting extra installed, run `python results/plot_seeds.py` to rebuild [seeds.png](../results/seeds.png) in place.
 3. For the original [training curves](https://github.com/superyuby/NeuraFOIL-Study/blob/v0.4.0/results/training.png), histories and per-case differences, use the tagged archive. The commands below check the saved reports and 33,000 history rows using NumPy alone. Run them from a Git checkout with the tag available and a fresh destination path.
 
@@ -32,6 +32,33 @@ python -m scripts.verify_results
 ```
 
 The archive contains per-case differences for Cp, Cf and Cd. It records lift per model, so the seed comparison for lift uses the six CSV rows. [New reports](#read-the-reports) also include per-case lift differences. Checking the saved numbers requires no training. Repeating the experiment needs the CFD data and new fits.
+
+## Exploratory field checks
+
+We computed the [supplementary scores](../results/supplementary.csv) from the same six checkpoints on the cached validation and test splits using PyTorch 2.6.0 on CPU. The model weights, training objective, checkpoint choices and original CSVs are unchanged. These additional comparisons were chosen after inspecting the original results.
+
+| Mean absolute difference | Validation change | Test CNN | Test CNN + self-attention | Test change |
+|---|---:|---:|---:|---:|
+| Cp weighted by chord | −45.4% | 0.00647 | 0.00362 | −44.0% |
+| Cf weighted by chord | −33.8% | 2.23e-05 | 1.62e-05 | −27.5% |
+| Pressure lift vs CFD pressure lift | −60.7% | 0.00721 | 0.00320 | −55.6% |
+| Pressure lift vs total CFD lift | −60.0% | 0.00729 | 0.00328 | −55.0% |
+| Integrated drag vs total CFD drag | −72.0% | 0.00250 | 0.000777 | −68.9% |
+| Integrated vs direct drag | −72.8% | 0.00249 | 0.000765 | −69.3% |
+
+- **Chord weighting.** The primary Cp and Cf scores give every station equal weight, which emphasizes the densely sampled ends. Here we integrate absolute error with the trapezoidal rule in normalized chord position ξ from 0 to 1, then average the two surfaces and the cases equally.
+- **Lift.** We integrate predicted pressure and compare it first with identically integrated CFD pressure, then with total CFD lift. The second comparison includes the effect of missing viscous lift. The saved Cf is projected along the freestream and cannot recover that component. Neither comparison scores the direct lift head.
+- **Drag.** We integrate pressure and freestream shear along the contour. The last row measures agreement with the model's direct drag prediction. Both predictions can agree and still be wrong. The integrated drag error remains larger than the direct drag error for both models.
+
+For reproduction, use the same prepared data, reference weights and the plotting extra. Run from the checkout with unused output paths. The two CSVs contain the six extra metrics alongside the usual scores. The supplementary table compares seed means using the same percentage formula as the primary results. Its Cf values are in coefficient units. The README multiplies them by 10⁵ for display. Match by split, seed and variant, then compare the split and weight fingerprints before comparing numbers. Small floating-point differences across systems are expected.
+
+```sh
+python compare.py --weights runs/self-attention --split val --csv runs/recheck-val.csv
+python compare.py --weights runs/self-attention --split test --csv runs/recheck-test.csv
+python -m results.plot_predictions --weights runs/self-attention --out runs/recheck.png
+```
+
+The [figure script](../results/plot_predictions.py) verifies the test and model fingerprints and prints the number of cases with lower seed-mean MAE for Cp and Cf. It ranks the CNN's per-case Cp MAEs averaged over seeds, taking ranks 100 and 190 of 200 with manifest order breaking ties. The upper-surface curves show the mean prediction over seeds. The table averages errors computed separately for each seed.
 
 ## Prepare AirfRANS
 

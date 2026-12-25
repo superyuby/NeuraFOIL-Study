@@ -25,21 +25,50 @@ This comparison holds at inference with the flow and grid fixed. Both models alr
 
 **Pressure and wall shear improved in all three pairs of runs.** These were the two primary outcomes. The extra block also adds LayerNorm and 66,304 parameters, so this experiment cannot tell us how much of the gain comes from access to distant stations alone.
 
-We trained each model with seeds 42, 43 and 44. For each of the six fits we selected the checkpoint with the lowest validation loss over 5,500 epochs. The table averages each model's mean absolute error (MAE) across seeds. The percentage compares those two averages using the CNN as the baseline.
+We trained each model with seeds 42, 43 and 44. For each of the six fits we selected the checkpoint with the lowest validation loss over 5,500 epochs. The table shows mean absolute error (MAE) as **mean ± sample standard deviation across three seeds**. Percentages compare the unrounded means. Cf and Cd are shown in units of 10⁻⁵.
 
 | Test MAE | CNN | CNN + self-attention | Change | Seeds with lower error |
 |---|---:|---:|---:|---:|
-| Pressure (Cp) | 0.01242019 | 0.00560006 | −54.91% | 3 of 3 |
-| Wall shear (Cf) | 0.00003999 | 0.00002637 | −34.06% | 3 of 3 |
-| Lift (Cl) | 0.00797699 | 0.00668081 | −16.25% | 1 of 3 |
-| Drag (Cd) | 0.00006514 | 0.00005951 | −8.65% | 3 of 3 |
+| Pressure (Cp) | 0.0124 ± 0.00015 | 0.00560 ± 0.00026 | −54.9% | 3 of 3 |
+| Wall shear (Cf, 10⁻⁵) | 4.00 ± 0.044 | 2.64 ± 0.060 | −34.1% | 3 of 3 |
+| Direct lift (Cl) | 0.00798 ± 0.0025 | 0.00668 ± 0.0013 | −16.2% | 1 of 3 |
+| Direct drag (Cd, 10⁻⁵) | 6.51 ± 0.95 | 5.95 ± 0.56 | −8.7% | 3 of 3 |
+
+After averaging each case's errors across seeds, self-attention reduced Cp MAE on **200 of 200** test cases and Cf MAE on **199 of 200**. Individual seeds can disagree on a case.
 
 ![Test error by seed. Pressure and wall shear fall by similar amounts across runs. Lift improves only for seed 42. Drag gains range from 2.4% to 15.9%.](results/seeds.png)
 
-- **Lift depends on one run.** With seed 42 left out, average lift error rises by 10.63% with attention. Three pairs are too few to claim a reliable lift gain.
-- **Drag shows a smaller, uncertain gain.** The [95% interval for the paired error difference](https://github.com/superyuby/NeuraFOIL-Study/blob/v0.4.0/results/test.md#paired-errors) includes zero. It measures variation across test cases for these six fits. Retraining adds another source of uncertainty.
+- **Direct lift depends on one run.** With seed 42 left out, average lift error rises by 10.63% with attention. Three pairs are too few to claim a reliable lift gain.
+- **Direct drag shows a smaller, uncertain gain.** The [95% interval for the paired error difference](https://github.com/superyuby/NeuraFOIL-Study/blob/v0.4.0/results/test.md#paired-errors) includes zero. It measures variation across test cases for these six fits. Retraining adds another source of uncertainty.
+
+AirfRANS informed earlier NeuraFOIL development under a different partition. In this study, the 200 test cases were excluded from fitting and checkpoint selection. The extent of overlap with earlier development is unknown.
 
 These results come from a [recorded split](results/splits.json) of cached AirfRANS wall fields. Equivalence with the official benchmark split and raw OpenFOAM reader remains unverified. See the [test scores](results/test.csv), [validation scores](results/val.csv) and [instructions for checking the figures and table](docs/reproducing.md#verify-the-recorded-results).
+
+### What changes near the leading edge?
+
+We ranked the 200 test cases by the CNN's pressure MAE across both surfaces, averaged over seeds. The plots show the upper surface for the cases at the 50th and 95th percentiles. Each model curve averages its three predictions.
+
+![Upper-surface CFD pressure and seed-mean predictions. The lower panels show signed errors near the nose. On the right, the CNN underestimates suction.](results/predictions.png)
+
+The curves nearly coincide at full scale. In the harder case on the right, the CNN predicts a less negative Cp near the nose, so it underestimates suction. The lower panels show predicted Cp minus CFD over the first 5% of the chord. The vertical scales differ between cases.
+
+### Do the surface improvements carry over to aerodynamic forces?
+
+We ran two exploratory checks on the same six checkpoints after examining the main results. First, we weighted surface errors by the chord length between stations. This reduces the influence of the closely spaced points near the nose and tail. Second, we integrated the predicted surface fields around the airfoil to estimate lift and drag.
+
+| Exploratory test MAE | CNN | CNN + self-attention | Change | Seeds with lower error |
+|---|---:|---:|---:|---:|
+| Chord-weighted Cp | 0.00647 | 0.00362 | −44.0% | 3 of 3 |
+| Chord-weighted Cf (10⁻⁵) | 2.23 | 1.62 | −27.5% | 3 of 3 |
+| Pressure contribution to Cl | 0.00721 | 0.00320 | −55.6% | 3 of 3 |
+| Integrated Cd | 0.00250 | 0.000777 | −68.9% | 3 of 3 |
+
+**Lift.** We integrated the predicted and CFD pressure distributions in the same way. Self-attention reduced the error in pressure-induced lift for all three seeds. The model also predicts total lift directly, and that prediction improved for only one seed. The two estimates answer different questions because the pressure integral excludes viscous lift.
+
+**Drag.** Integrating pressure and wall shear gave a smaller error with attention. Both models still predicted drag much more accurately through their direct outputs.
+
+The [supplementary scores](results/supplementary.csv) and [calculation details](docs/reproducing.md#exploratory-field-checks) include validation results, the comparison with total CFD lift and the gap between integrated and direct drag.
 
 **Start small.** You can [draw the grid](#1-draw-the-grid) and [try both models](#2-try-both-models) without downloading any data. For a new experiment, [prepare AirfRANS](#3-prepare-airfrans) and [run one epoch](#4-run-one-epoch) before [starting the full study](#5-run-the-full-study).
 
