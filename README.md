@@ -55,23 +55,18 @@ The curves nearly coincide at full scale. In the harder case on the right, the C
 
 ### Do the surface improvements carry over to aerodynamic forces?
 
-Yes. Adding self-attention improved the lift and drag estimates calculated from the surface. On average, both models did best with **surface integration for lift** and **direct prediction for drag**.
+Yes. Adding self-attention improved both force estimates calculated from the surface.
 
-Each model gives us two ways to estimate the forces on the airfoil.
-
-- **Direct prediction.** The model gives one lift coefficient (Cl) and one drag coefficient (Cd) for the whole airfoil.
-- **Surface integration.** We add up the forces on small sections of the airfoil. For lift, we use the part of the pressure force perpendicular to the incoming flow. For drag, we add the contributions from pressure (Cp) and wall shear (Cf) along the flow.
-
-**What are the units?** Cp, Cf, Cl and Cd are dimensionless, so their errors have no physical units. Both tables below use plain decimals. For example, the CNN's direct drag error of 6.51 × 10⁻⁵ in the main table appears here as 0.0000651.
-
-**What does MAE mean?** If CFD gives a Cl of 0.80, predictions of 0.79 and 0.81 both have an absolute error of 0.01. We average the absolute errors over 200 test cases to get the mean absolute error (MAE) for each run. The tables show the average MAE across three seeds. **Lower is better.**
+We chose these exploratory checks after seeing the main results and used the same six checkpoints. Both tables show mean absolute error (MAE) over 200 test cases, averaged across three seeds. The errors are dimensionless and shown without scaling. **Lower is better.**
 
 #### What changes when we add self-attention?
 
-We chose these exploratory checks after seeing the main results and used the same six checkpoints.
+We weight pressure (Cp) and wall shear (Cf) errors by the spacing between stations along the chord. This prevents the densely sampled nose and tail from counting too much.
 
-- **First two rows.** We measure the error at each surface station, then weight each interval by its length along the chord. This keeps the closely spaced stations near the nose and tail from counting too much.
-- **Last two rows.** We first add up the forces around the airfoil, then compare the resulting lift and drag coefficients with CFD.
+To calculate forces, we add up each surface segment's contribution using its length and orientation.
+
+- **Lift.** We integrate predicted Cp and CFD Cp in the same way and compare the lift from pressure alone.
+- **Drag.** We combine pressure and wall shear and compare the result with total CFD drag.
 
 | Quantity compared with CFD | CNN MAE | CNN + self-attention MAE | Change in MAE | Seeds favoring attention |
 |---|---:|---:|---:|---:|
@@ -80,11 +75,13 @@ We chose these exploratory checks after seeing the main results and used the sam
 | Lift from pressure alone (Cl) | 0.00721 | 0.00320 | −55.6% | 3 of 3 |
 | Drag from pressure and wall shear (Cd) | 0.00250 | 0.000777 | −68.9% | 3 of 3 |
 
-Read across the lift row. Adding self-attention reduced the error from 0.00721 to 0.00320, a **55.6% decrease** relative to the CNN. The attention model had the lower error for all three seeds. For direct predictions of total lift in the main results, it had the lower error for only one seed.
+Self-attention reduced the error in pressure-induced lift by **55.6%** and in integrated drag by **68.9%**. Both improved for all three seeds. Direct predictions of total lift improved for only one.
 
 #### Direct prediction vs. surface integration
 
-Now we keep the model fixed and compare the two ways of estimating each force. We score both methods against the **same total CFD coefficient**. The lower error in each row is in **bold**.
+For each model, we score both methods against the **same total CFD coefficient**. **Bold** marks the lower error.
+
+Total CFD lift also includes the wall shear perpendicular to the flow. Our Cf captures only the shear along the flow, so we use **pressure alone to approximate total lift**.
 
 | CFD reference | Model | Direct MAE | Integrated MAE |
 |---|---|---:|---:|
@@ -93,18 +90,17 @@ Now we keep the model fixed and compare the two ways of estimating each force. W
 | Total drag (Cd) | CNN | **0.0000651** | 0.00250 |
 | Total drag (Cd) | CNN + self-attention | **0.0000595** | 0.000777 |
 
-**Lift.** For the CNN with self-attention, integrating pressure reduced the error from 0.00668 to 0.00328. That is **about 51% lower** than the same model's direct prediction error. Integration gave a lower error for all three seeds.
+**Lift.** For the CNN with self-attention, integrating pressure gave **about 51% lower error** than direct prediction. It was more accurate for all three seeds.
 
-**Why does the lift error change from 0.00320 to 0.00328?** We use the same pressure prediction twice. What changes is the CFD value we compare it with.
+The same estimate has an MAE of 0.00320 against lift from CFD pressure alone and 0.00328 against total CFD lift. Pressure errors can offset the missing shear contribution, so subtracting these MAEs cannot measure viscous lift.
 
-- In the first table, the error is **0.00320** against lift from CFD pressure alone (`cl_pressure`).
-- In the second, the error is **0.00328** against total CFD lift (`cl_from_cp`). This includes the contribution from wall shear, also called viscous lift.
+**Drag.** The integrated error was about **38 times** the direct error for the CNN and **13 times** the direct error for the CNN with self-attention.
 
-The stored Cf gives only the part of wall shear that acts along the flow. We would need the part perpendicular to the flow to include its contribution to lift.
+[Direct scores](results/test.csv) · [Integrated scores](results/supplementary.csv) · [Calculation details and validation results](docs/reproducing.md#exploratory-field-checks)
 
-**Drag.** Adding self-attention reduced the integrated drag error (`cd_from_fields`) by 68.9%. Even so, the integrated error was about **38 times** the direct error for the CNN and **13 times** the direct error for the CNN with self-attention.
+### Conclusion
 
-The [direct scores](results/test.csv) and [integrated scores](results/supplementary.csv) list the errors for each seed. See the [calculation details](docs/reproducing.md#exploratory-field-checks) for validation results and the gap between integrated and direct drag.
+Self-attention improved pressure and wall shear predictions across all three seeds. Its benefit for direct lift prediction remains uncertain. On average, both models estimated total lift most accurately by **integrating pressure** and drag by **predicting it directly**.
 
 ## Data and checkpoints
 

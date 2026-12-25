@@ -78,8 +78,14 @@ We computed the [supplementary scores](../results/supplementary.csv) from the sa
 | Integrated vs direct drag | −72.8% | 0.00249 | 0.000765 | −69.3% |
 
 - **Chord weighting.** The primary Cp and Cf scores give every station equal weight, which emphasizes the densely sampled ends. Here we integrate absolute error with the trapezoidal rule in normalized chord position ξ from 0 to 1, then average the two surfaces and the cases equally.
-- **Lift.** We integrate predicted pressure and compare it first with identically integrated CFD pressure, then with total CFD lift. The second comparison includes the effect of missing viscous lift. The saved Cf is projected along the freestream and cannot recover that component. Neither comparison scores the direct lift head.
-- **Drag.** We integrate pressure and freestream shear along the contour. The last row measures agreement with the model's direct drag prediction. Both predictions can agree and still be wrong. The integrated drag error remains larger than the direct drag error for both models.
+- **Lift from pressure (`cl_pressure`).** We integrate predicted Cp and CFD Cp with the same geometry, stations and integration rule. The error measures how well we recover the pressure contribution to lift.
+- **Pressure alone as an estimate of total lift (`cl_from_cp`).** We compare the same predicted pressure integral with total CFD lift. The stored Cf gives only the component of wall shear parallel to the freestream, so this estimate omits viscous lift. Even with perfect Cp, this error can be nonzero. Integrating sampled CFD pressure can also introduce numerical error.
+- **Drag (`cd_from_fields`).** We integrate pressure and freestream shear along the contour and compare with total CFD drag. The last row (`cd_gap`) measures agreement with the model's direct drag prediction. Both predictions can agree and still be wrong.
+
+To reproduce the README's direct vs. integrated comparison, match the six rows in [test.csv](../results/test.csv) with the test rows in [supplementary.csv](../results/supplementary.csv) by seed and variant. Check that the split and weight fingerprints match. For each model, average each MAE over the three seeds before computing ratios. Use the unrounded means.
+
+- **Total lift.** The percentage reduction in MAE relative to direct prediction is `100 × (1 − cl_from_cp / cl)`.
+- **Total drag.** The ratio of integrated MAE to direct MAE is `cd_from_fields / cd`.
 
 After [verifying and extracting both archives](#verify-the-downloads), run the commands below. The figure also requires the plotting extra. Run from the checkout with unused output paths. The two CSVs contain the six extra metrics alongside the usual scores. The supplementary table compares seed means using the same percentage formula as the primary results. Both exploratory tables in the README show unscaled coefficient errors. Only the main results table scales Cf and Cd by 10⁵ for display. Match by split, seed and variant, then compare the split and weight fingerprints before comparing numbers. Small floating-point differences across systems are expected.
 
