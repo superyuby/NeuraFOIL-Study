@@ -15,7 +15,9 @@ from neurafoil.evaluation import _validated_pairs, _weights_fingerprint
 from neurafoil.paths import DEFAULT_WEIGHTS
 from neurafoil.provenance import Recipe
 
-RESULTS = Path(__file__).resolve().parents[1] / "results"
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "results"
+NOTICE = ROOT / "docs" / "AirfRANS-NOTICE.txt"
 # Limit the release to the normalization fields used by these six fits.
 REFERENCE_STATS = {
     "station_grid",
@@ -44,6 +46,7 @@ def reference_archive(weights: Path) -> bytes:
     rows = csv.DictReader(io.StringIO(scores.decode("utf-8")))
     bundle = io.BytesIO()
     with ZipFile(bundle, "w") as archive:
+        archive.writestr(ZipInfo(NOTICE.name), NOTICE.read_bytes())
         archive.writestr(ZipInfo("run.json"), run)
         archive.writestr(ZipInfo("test.csv"), scores)
         for (seed, name, fit), row in zip(fits, rows, strict=True):

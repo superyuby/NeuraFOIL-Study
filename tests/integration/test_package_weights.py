@@ -32,7 +32,11 @@ class PackageWeightsTest(unittest.TestCase):
                 self.assertEqual(checksum, f"{hashlib.sha256(output.read_bytes()).hexdigest()}  bundle.zip\n")
                 with ZipFile(output) as archive:
                     self.assertCountEqual(
-                        archive.namelist(), ["cnn_42.pt", "self_attention_42.pt", "run.json", "test.csv"]
+                        archive.namelist(),
+                        ["cnn_42.pt", "self_attention_42.pt", "run.json", "test.csv", "AirfRANS-NOTICE.txt"],
+                    )
+                    self.assertIn(
+                        b"https://opendatacommons.org/licenses/odbl/1-0/", archive.read("AirfRANS-NOTICE.txt")
                     )
                     archive.extractall(data / "restored")
                 restored = data / "restored"

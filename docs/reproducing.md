@@ -17,6 +17,37 @@ For an independent pip environment, activate a fresh virtual environment, instal
 
 Keep the source revision, `uv.lock`, prepared manifest and `run.json` with your results. If you used pip, also save `python -m pip freeze` from that environment. Record the Python version, device and driver where applicable. Even with the same package versions, devices and numerical kernels can produce different floating-point results.
 
+## Verify the downloads
+
+The [v0.5.0 release](https://github.com/superyuby/NeuraFOIL-Study/releases/tag/v0.5.0) provides the exact prepared cases and six trained models for this study. Save the [ZIPs and their checksums](../README.md#data-and-checkpoints) in `dist/`. If you use the GitHub CLI, this command downloads all four files.
+
+```sh
+gh release download v0.5.0 --repo superyuby/NeuraFOIL-Study --pattern "NeuraFOIL-*.zip*" --dir dist
+```
+
+On macOS or Linux, run the check for each ZIP you downloaded. Each command should print `OK`. Stop if verification fails.
+
+```sh
+(cd dist && shasum -a 256 -c NeuraFOIL-Weights-v0.5.0.zip.sha256)
+(cd dist && shasum -a 256 -c NeuraFOIL-AirfRANS-v0.5.0.zip.sha256)
+```
+
+In Windows PowerShell, compare the SHA-256 values with the corresponding checksum files.
+
+```powershell
+Get-FileHash dist/NeuraFOIL-*.zip -Algorithm SHA256
+Get-Content dist/NeuraFOIL-*.zip.sha256
+```
+
+From the checkout, extract each verified archive into a new directory. Skip the corresponding command if you already have the matching files.
+
+```sh
+python -m zipfile -e dist/NeuraFOIL-Weights-v0.5.0.zip runs/reference
+python -m zipfile -e dist/NeuraFOIL-AirfRANS-v0.5.0.zip data/chebyshev-v2
+```
+
+The [prepared database](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-AirfRANS-v0.5.0.zip) is derived from [AirfRANS](https://airfrans.readthedocs.io/en/latest/notes/dataset.html) and distributed under the [Open Database License v1.0](https://opendatacommons.org/licenses/odbl/1-0/). The [notice](AirfRANS-NOTICE.txt) in both archives describes the transformations and credits the source of the information used for the models and results. The dataset ZIP preserves the archived manifest and 1,000 NPZ files. It contains surface samples only. The original manifest predates per-case checksums, so verify the complete archive.
+
 ## Verify the recorded results
 
 The README uses the six fits from [v0.4.0](https://github.com/superyuby/NeuraFOIL-Study/tree/v0.4.0). The [run configuration](../results/run.json), [split lists](../results/splits.json), [validation scores](../results/val.csv) and [test scores](../results/test.csv) are unchanged from that tag. In the archived configuration, `cp_x` is the old name for `station_grid`. Seed 42 divides the 800 development cases into training and validation. The 200 test cases come from the source manifest.
@@ -31,7 +62,7 @@ cd ../neurafoil-reference
 python -m scripts.verify_results
 ```
 
-The archive contains per-case differences for Cp, Cf and Cd. It records lift per model, so the seed comparison for lift uses the six CSV rows. [New reports](#read-the-reports) also include per-case lift differences. Checking the saved numbers requires no training. Repeating the experiment needs the CFD data and new fits.
+The archive contains per-case differences for Cp, Cf and Cd. It records lift per model, so the seed comparison for lift uses the six CSV rows. [New reports](#read-the-reports) also include per-case lift differences. Checking the saved numbers requires no training. Re-evaluating the six fits requires the two [release archives](#verify-the-downloads). Training new models requires only the prepared data.
 
 ## Exploratory field checks
 
@@ -50,19 +81,21 @@ We computed the [supplementary scores](../results/supplementary.csv) from the sa
 - **Lift.** We integrate predicted pressure and compare it first with identically integrated CFD pressure, then with total CFD lift. The second comparison includes the effect of missing viscous lift. The saved Cf is projected along the freestream and cannot recover that component. Neither comparison scores the direct lift head.
 - **Drag.** We integrate pressure and freestream shear along the contour. The last row measures agreement with the model's direct drag prediction. Both predictions can agree and still be wrong. The integrated drag error remains larger than the direct drag error for both models.
 
-For reproduction, use the same prepared data, reference weights and the plotting extra. Run from the checkout with unused output paths. The two CSVs contain the six extra metrics alongside the usual scores. The supplementary table compares seed means using the same percentage formula as the primary results. Its Cf values are in coefficient units. The README multiplies them by 10⁵ for display. Match by split, seed and variant, then compare the split and weight fingerprints before comparing numbers. Small floating-point differences across systems are expected.
+After [verifying and extracting both archives](#verify-the-downloads), run the commands below. The figure also requires the plotting extra. Run from the checkout with unused output paths. The two CSVs contain the six extra metrics alongside the usual scores. The supplementary table compares seed means using the same percentage formula as the primary results. Its Cf values are in coefficient units. The README multiplies them by 10⁵ for display. Match by split, seed and variant, then compare the split and weight fingerprints before comparing numbers. Small floating-point differences across systems are expected.
 
 ```sh
-python compare.py --weights runs/self-attention --split val --csv runs/recheck-val.csv
-python compare.py --weights runs/self-attention --split test --csv runs/recheck-test.csv
-python -m results.plot_predictions --weights runs/self-attention --out runs/recheck.png
+python compare.py --weights runs/reference --split val --csv runs/recheck-val.csv
+python compare.py --weights runs/reference --split test --csv runs/recheck-test.csv
+python -m results.plot_predictions --weights runs/reference --out runs/recheck.png
 ```
 
 The [figure script](../results/plot_predictions.py) verifies the test and model fingerprints and prints the number of cases with lower seed-mean MAE for Cp and Cf. It ranks the CNN's per-case Cp MAEs averaged over seeds, taking ranks 100 and 190 of 200 with manifest order breaking ties. The upper-surface curves show the mean prediction over seeds. The table averages errors computed separately for each seed.
 
 ## Prepare AirfRANS
 
-The input is the original [OF_dataset.zip](https://data.isir.upmc.fr/extrality/NeurIPS_2022/OF_dataset.zip) from [AirfRANS](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset). The cropped VTK release lacks the OpenFOAM files used here.
+For the published scores, use the [prepared release](#verify-the-downloads) and run `python study.py --check`. The conversion below is optional and needs an unused destination.
+
+For a new conversion, the input is the original [OF_dataset.zip](https://data.isir.upmc.fr/extrality/NeurIPS_2022/OF_dataset.zip) from [AirfRANS](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset). The cropped VTK release lacks the OpenFOAM files used here.
 
 ```sh
 python preprocess.py --source "../OF_dataset" --out data/chebyshev-v2 --seed 42
@@ -281,15 +314,13 @@ These regions lie beyond the CNN receptive field, so its distant response should
 
 The v0.5.0 bundle pairs the six best models from the v0.4.0 study with the current checkpoint format. The numerical weights are unchanged. Use checkpoints with `station_grid` in their normalization statistics. The original ZIP used `cp_x`, a name that still appears in the historical training record. The archive contains both variants for seeds 42, 43 and 44, plus the recorded `run.json` and `test.csv`. The fitted normalization is included. Training snapshots and the CFD data stay outside the archive.
 
-**Using an existing bundle.** Put `NeuraFOIL-Weights-v0.5.0.zip` and `NeuraFOIL-Weights-v0.5.0.zip.sha256` from the same trusted source in `dist/`. Check the digest first. On macOS or Linux, the following commands verify it, extract into a fresh directory and run both models. On Windows, compare `Get-FileHash dist/NeuraFOIL-Weights-v0.5.0.zip -Algorithm SHA256` with the checksum file before running the two Python commands separately.
+**Using the released models.** [Verify and extract the weights](#verify-the-downloads) into `runs/reference`. The archive includes an AirfRANS notice alongside the models. To make a prediction without downloading the dataset, run
 
 ```sh
-(cd dist && shasum -a 256 -c NeuraFOIL-Weights-v0.5.0.zip.sha256) &&
-    python -m zipfile -e dist/NeuraFOIL-Weights-v0.5.0.zip runs/reference &&
-    python predict.py --both --weights runs/reference --seed 42 --naca 2412 --aoa 5 --re 3000000
+python predict.py --both --weights runs/reference --seed 42 --naca 2412 --aoa 5 --re 3000000
 ```
 
-For the [exploratory checks](#exploratory-field-checks), use `--weights runs/reference` with the matching prepared dataset.
+For the [exploratory checks](#exploratory-field-checks), extract the prepared dataset as well.
 
 **Building the bundle.** From a checkout with the six reference checkpoints in the current format, run the following command using fresh output paths. The [packaging script](../scripts/package_weights.py) checks the fitted pairs, training recipe, epochs, validation losses and model fingerprints against the study records before writing the ZIP and its checksum. It does not publish either file.
 

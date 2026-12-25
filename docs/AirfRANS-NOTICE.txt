@@ -1,0 +1,32 @@
+NeuraFOIL Study v0.5.0
+AirfRANS data attribution and database license
+
+This study contains information from AirfRANS, made available under the
+Open Data Commons Open Database License (ODbL) v1.0.
+https://airfrans.readthedocs.io/en/latest/notes/dataset.html
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Original work
+Florent Bonnet, Ahmed Jocelyn Mazari, Paola Cinnella and Patrick Gallinari.
+AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating
+Reynolds-Averaged Navier-Stokes Solutions. NeurIPS 2022, Datasets and
+Benchmarks Track. See Appendix A for the license.
+https://arxiv.org/abs/2212.07564
+https://github.com/Extrality/AirfRANS
+
+Prepared database
+The NeuraFOIL derivative database is distributed under ODbL v1.0.
+The complete machine-readable database is freely available at
+https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-AirfRANS-v0.5.0.zip
+
+NeuraFOIL used cached wall fields from 1,000 AirfRANS cases. It sampled
+geometry, pressure and freestream-projected wall shear at 200 Chebyshev
+stations on each surface. Each NPZ also includes the grid, nose position,
+flow parameters and lift and drag coefficients. The manifest records the
+study split of 720 training, 80 validation and 200 test cases. The archive
+contains the surface data used in this experiment, without volume meshes
+or raw OpenFOAM files. This is a derivative prepared by NeuraFOIL.
+
+The six checkpoints and the reported results were produced using this
+database. The database license is separate from the MIT license for the
+NeuraFOIL source code. Keep this notice with the prepared database.

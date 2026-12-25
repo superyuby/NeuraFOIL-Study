@@ -1,6 +1,6 @@
 # NeuraFOIL · Does self-attention improve airfoil predictions?
 
-[Web app](https://neurafoil.com/) · [iPhone app](https://apps.apple.com/app/neurafoil/id6764410883)
+[Web app](https://neurafoil.com/) · [iPhone app](https://apps.apple.com/app/neurafoil/id6764410883) · [Data and checkpoints](#data-and-checkpoints)
 
 NeuraFOIL evaluates the effect of self-attention on the accuracy of one-dimensional convolutional neural networks (CNNs) for aerodynamic prediction. The study examines surface pressure and skin friction distributions, as well as lift and drag coefficients, across a range of airfoil geometries and flow conditions.
 
@@ -70,7 +70,22 @@ We ran two exploratory checks on the same six checkpoints after examining the ma
 
 The [supplementary scores](results/supplementary.csv) and [calculation details](docs/reproducing.md#exploratory-field-checks) include validation results, the comparison with total CFD lift and the gap between integrated and direct drag.
 
-**Start small.** You can [draw the grid](#1-draw-the-grid) and [try both models](#2-try-both-models) without downloading any data. For a new experiment, [prepare AirfRANS](#3-prepare-airfrans) and [run one epoch](#4-run-one-epoch) before [starting the full study](#5-run-the-full-study).
+## Data and checkpoints
+
+The [v0.5.0 release](https://github.com/superyuby/NeuraFOIL-Study/releases/tag/v0.5.0) lets you run predictions and reproduce the test scores without training. A fresh clone includes the code and recorded results. The two ZIPs are separate downloads.
+
+| Download | Contents | Checksum |
+|---|---|---|
+| [Trained checkpoints · 12.2 MB](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-Weights-v0.5.0.zip) | CNN and CNN + self-attention for seeds 42, 43 and 44 | [SHA-256](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-Weights-v0.5.0.zip.sha256) |
+| [Prepared AirfRANS · 6.4 MB](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-AirfRANS-v0.5.0.zip) | 1,000 surface cases and the recorded train, validation and test split | [SHA-256](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-AirfRANS-v0.5.0.zip.sha256) |
+
+After [setup](#setup), save each ZIP you need and its checksum in `dist/` at the repository root. [Verify the downloads](docs/reproducing.md#verify-the-downloads) before extracting them into new directories.
+
+- **Make a prediction.** Download just the checkpoints and [try a trained pair](#try-a-trained-pair).
+- **Reproduce the scores.** Download both ZIPs, [extract the checkpoints](#try-a-trained-pair) and [use the prepared data](#use-the-prepared-data). Then [score all six models](#reproduce-the-test-scores).
+- **Train from scratch.** Download just the prepared data and [run one epoch](#4-run-one-epoch) before [starting the full study](#5-run-the-full-study).
+
+You can also [draw the grid](#1-draw-the-grid) and [run a synthetic example](#2-try-both-models) without either download.
 
 ## Setup
 
@@ -143,28 +158,44 @@ Look for **OK**. The test trains both variants for one epoch, checks the reports
 
 ### Try a trained pair
 
-If you have the [reference checkpoint bundle](docs/reproducing.md#reference-checkpoint-bundle), verify its checksum and extract it to `runs/reference`. You can then predict on a NACA 2412 at 5° and Re = 3 million without downloading AirfRANS or training a model.
+Extract the [trained checkpoints](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-Weights-v0.5.0.zip) and predict on a NACA 2412 at 5° and Re = 3 million. This example only needs the weights.
 
 ```sh
+python -m zipfile -e dist/NeuraFOIL-Weights-v0.5.0.zip runs/reference
 python predict.py --both --weights runs/reference --seed 42 --naca 2412 --aoa 5 --re 3000000
 ```
+
+The command prints the lift and drag predictions from both models. See the [checkpoint guide](docs/reproducing.md#reference-checkpoint-bundle) for the archive contents.
 
 ## 3. Prepare AirfRANS
 
 > [!IMPORTANT]
-> **Already have the prepared dataset?** If `data/chebyshev-v2/` contains `manifest.json` and the prepared `.npz` files, **skip conversion** and [run the dataset check](#verify-the-dataset).
+> **Already have the prepared dataset?** If `data/chebyshev-v2/` contains the study's `manifest.json` and 1,000 `.npz` files, **skip extraction and conversion** and [run the dataset check](#verify-the-dataset).
 >
-> `data/chebyshev-v2/` is the default data directory. A fresh clone does not include the dataset.
+> For a fresh clone, use the [prepared dataset](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-AirfRANS-v0.5.0.zip) below to reproduce the study. The raw OpenFOAM download is optional.
 
-### Convert the raw files
+### Use the prepared data
 
-AirfRANS contains 1,000 computational fluid dynamics (CFD) simulations. Extract the [AirfRANS OpenFOAM archive](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset) and point `--source` to the directory containing `manifest.json` and the case folders. You can read the files without installing OpenFOAM.
+Extract the ZIP into the default data directory. Each case contains the geometry, flow conditions, Cp and Cf at 200 stations per surface, and the lift and drag coefficients.
+
+```sh
+python -m zipfile -e dist/NeuraFOIL-AirfRANS-v0.5.0.zip data/chebyshev-v2
+```
+
+<details>
+<summary>Optional alternative · Convert raw OpenFOAM files yourself</summary>
+
+Use a fresh destination for this alternative. The released cases came from cached wall fields. Equivalence with a fresh raw conversion remains unverified.
+
+Extract the [AirfRANS OpenFOAM archive](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset) and point `--source` to the directory containing `manifest.json` and the case folders. You can read the files without installing OpenFOAM.
 
 ```sh
 python preprocess.py --source "../OF_dataset"
 ```
 
 By default, the converter writes one `.npz` file per simulation and a `manifest.json` file to `data/chebyshev-v2/`.
+
+</details>
 
 ### Verify the dataset
 
@@ -187,6 +218,16 @@ Each point below is one simulation in the recorded study split. Read the Reynold
 ![Reynolds number and angle of attack for 1,000 AirfRANS cases, grouped by split](results/dataset.png)
 
 This example uses [cached wall fields](docs/reproducing.md#prepare-airfrans). To inspect your own split, run `python plot.py dataset --out runs/demo/dataset.png`. The [force reconstruction check](docs/reproducing.md#check-the-sampled-forces) measures how accurately the sampled fields recover the original CFD forces.
+
+### Reproduce the test scores
+
+With the prepared dataset and [trained checkpoints](#try-a-trained-pair) in place, evaluate all six models on the 200 test cases without retraining.
+
+```sh
+python compare.py --weights runs/reference --split test
+```
+
+Compare the output with the [recorded scores](results/test.csv). The [reproduction guide](docs/reproducing.md#exploratory-field-checks) also covers validation and the pressure figure.
 
 ## 4. Run one epoch
 
@@ -260,8 +301,8 @@ pre-commit run --all-files
 
 ## License
 
-The [MIT License](LICENSE) covers the source code in this repository. The AirfRANS dataset is distributed separately under the [Open Database License v1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+The [MIT License](LICENSE) covers the source code. The [prepared database](https://github.com/superyuby/NeuraFOIL-Study/releases/download/v0.5.0/NeuraFOIL-AirfRANS-v0.5.0.zip) is a derivative of [AirfRANS](https://airfrans.readthedocs.io/en/latest/notes/dataset.html) and is available under the [Open Database License v1.0](https://opendatacommons.org/licenses/odbl/1-0/). The trained checkpoints and results use information from this database. Both ZIPs include the [data attribution and license notice](docs/AirfRANS-NOTICE.txt).
 
 ## Dataset attribution
 
-Florent Bonnet, Ahmed Jocelyn Mazari, Paola Cinnella and Patrick Gallinari, [AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating Reynolds-Averaged Navier–Stokes Solutions](https://arxiv.org/abs/2212.07564), NeurIPS Datasets and Benchmarks, 2022. See the [AirfRANS project](https://github.com/Extrality/AirfRANS) for download instructions.
+Florent Bonnet, Ahmed Jocelyn Mazari, Paola Cinnella and Patrick Gallinari, [AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating Reynolds-Averaged Navier–Stokes Solutions](https://arxiv.org/abs/2212.07564), NeurIPS Datasets and Benchmarks, 2022. See [Appendix A](https://arxiv.org/abs/2212.07564) for the original licensing statement and the [AirfRANS project](https://github.com/Extrality/AirfRANS) for the authors’ resources.
