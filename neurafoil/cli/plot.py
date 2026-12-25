@@ -9,30 +9,15 @@ from neurafoil.paths import DEFAULT_DATA
 
 
 def check_plot_output(path: Path) -> None:
-    """Validate the destination and optional plotting dependency before computation.
-
-    Matplotlib is only needed for figures, so it is not installed by default. find_spec checks if
-    it is there without loading it.
-
-    Args:
-        path: The image file we want to create.
-
-    Raises:
-        ValueError: If the ending is not allowed or Matplotlib is not installed.
-    """
+    """Check the destination and optional plotting dependency without importing Matplotlib."""
     check_output(path, ".png", ".svg", ".pdf")
     if find_spec("matplotlib") is None:
         raise ValueError("Matplotlib is required. Install the optional 'plot' extra.")
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Render a figure to disk without loading a model or opening a GUI.
-
-    Args:
-        argv: The words typed after the command. None reads them from the terminal.
-    """
+    """Render a figure without loading a model or opening a GUI."""
     parser = argparse.ArgumentParser(description=__doc__)
-    # Two subcommands, each with its own options: "plot.py sampling" and "plot.py dataset".
     commands = parser.add_subparsers(dest="figure", required=True)
     sampling = commands.add_parser("sampling", help="Compare Chebyshev and uniform chord spacing")
     sampling.add_argument("--naca", default="2412", help="Four- or five-digit NACA code (default 2412)")
@@ -41,7 +26,6 @@ def main(argv: list[str] | None = None) -> None:
     for command in (sampling, dataset):
         command.add_argument("--out", type=Path, help="PNG, SVG or PDF path (default runs/<figure>.png)")
     args = parser.parse_args(argv)
-    # Use the given path, or a default such as runs/sampling.png.
     output = args.out or Path("runs") / f"{args.figure}.png"
     try:
         check_plot_output(output)

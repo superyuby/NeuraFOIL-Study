@@ -33,7 +33,6 @@ def main(argv: list[str] | None = None) -> None:
     """Predict one airfoil using the requested models."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_variant_arguments(parser)
-    # The airfoil comes from a NACA code or from a file, never from both.
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--naca", default="2412")
     source.add_argument("--input", type=Path, help="Prepared Chebyshev NPZ including the leading edge x_le")
@@ -74,7 +73,6 @@ def _input_case(args: argparse.Namespace) -> tuple[dict[str, FloatArray], str]:
 
 def _run(args: argparse.Namespace) -> None:
     """Check destinations and inputs, load the models, then predict, save and plot."""
-    # The two outputs must be different files, and one must not be inside the other.
     if args.save and args.plot:
         archive, figure = args.save.resolve(), args.plot.resolve()
         if archive == figure or archive in figure.parents or figure in archive.parents:
@@ -86,7 +84,7 @@ def _run(args: argparse.Namespace) -> None:
         from neurafoil.plotting import plot_prediction
 
     sample, title = _input_case(args)
-    # Make sure all model files exist before loading PyTorch, which is slow.
+    # Reject missing checkpoints before importing PyTorch.
     variants = selected_variants(args)
     for attention in variants:
         path = checkpoint_path(args.weights, attention=attention, seed=args.seed)
@@ -133,8 +131,6 @@ def _run(args: argparse.Namespace) -> None:
             "Predictions may be unreliable.",
             file=sys.stderr,
         )
-    # Predict with each model. [None] adds a batch dimension, because the model expects a batch,
-    # even if it contains only one airfoil. value[0] removes it again.
     results = {}
     for name, model in models.items():
         out = predict(
@@ -143,7 +139,6 @@ def _run(args: argparse.Namespace) -> None:
             sample["airfoil_y"][None],
             sample["flow_params"][None],
             x_le=sample["x_le"][None],
-            # The attention maps are large, so only ask for them when they will be used.
             return_weights=bool(args.save or args.plot),
         )
         results[name] = {key: value[0].numpy() for key, value in out.items()}

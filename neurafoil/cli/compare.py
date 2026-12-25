@@ -12,23 +12,10 @@ from neurafoil.report import METRICS, mean_scores
 
 
 def compare(data: Path, folder: Path, seeds: list[int], split: str) -> list[Row]:
-    """Report each fitted model and the paired summary in physical units.
-
-    Calculate all scores with evaluate() and print them.
-
-    Args:
-        data: The folder with the prepared cases.
-        folder: The folder with the trained models.
-        seeds: The seeds to compare.
-        split: "val" or "test".
-
-    Returns:
-        The table with one row per model.
-    """
+    """Print paired scores in physical units and return one row per fitted model."""
     from neurafoil.evaluation import evaluate
 
-    # "rows" has one line per model. "differences" has self-attention error minus CNN error for
-    # every seed and case.
+    # Differences are attention minus CNN error, paired by seed and case.
     rows, differences = evaluate(data, folder, seeds, split)
     print(f"{split} | {differences['cp'].shape[1]} cases | {len(seeds)} seeds")
     print(f"Grid {rows[0]['grid']} | Geometry normalization {rows[0]['geometry_stats']}")
@@ -37,8 +24,7 @@ def compare(data: Path, folder: Path, seeds: list[int], split: str) -> list[Row]
             f"{row['seed']} {row['variant']:14} Cp MAE={row['cp']:.8f}  Cf MAE={row['cf']:.8f}  "
             f"Cl MAE={row['cl']:.8f}  Cd MAE={row['cd']:.8f}"
         )
-    # A negative difference means that self-attention was better. If the interval does not contain
-    # zero, the choice of test cases is unlikely to explain the difference.
+    # The bootstrap resamples cases with the trained models held fixed.
     print("Paired differences (self-attention - CNN), conditional on these fits")
     for key in PAIRED_METRICS:
         delta, lo, hi = paired_interval(differences[key])
@@ -55,11 +41,7 @@ def compare(data: Path, folder: Path, seeds: list[int], split: str) -> list[Row]
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Check destinations before evaluation and show expected input failures as CLI errors.
-
-    Args:
-        argv: The words typed after the command. None reads them from the terminal.
-    """
+    """Compare models on one split and optionally save per-model scores to CSV."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--weights", type=Path, default=DEFAULT_WEIGHTS)
@@ -73,13 +55,12 @@ def main(argv: list[str] | None = None) -> None:
         if args.csv:
             check_output(args.csv, ".csv")
         if args.seeds is None:
-            # One seed alone can mislead, so score all seeds of a study.
+            # Include every study seed by default to avoid relying on a single fit.
             settings = read_study_plan(args.weights / "run.json")
             args.seeds = settings["seeds"] if settings is not None else [42]
         rows = compare(args.data, args.weights, args.seeds, args.split)
         if args.csv:
             args.csv.parent.mkdir(exist_ok=True, parents=True)
-            # Mode "x" creates a new file and fails if it already exists.
             with args.csv.open("x", encoding="utf-8", newline="") as stream:
                 writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
                 writer.writeheader()

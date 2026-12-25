@@ -9,16 +9,8 @@ from neurafoil.paths import DEFAULT_DATA
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Read the options and train the requested models.
-
-    This is the command for quick experiments, with 100 epochs by default. Use study.py for the
-    full comparison.
-
-    Args:
-        argv: The words typed after the command. None reads them from the terminal.
-    """
+    """Train the requested variants and seeds."""
     parser = argparse.ArgumentParser(description=__doc__)
-    # The options you can type after the command. argparse also creates --help from them.
     add_variant_arguments(parser)
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
     parser.add_argument("--out", type=Path, default=Path("runs") / "quick")
@@ -31,7 +23,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error("Use positive epochs and batch size")
 
     try:
-        # PyTorch takes a moment to load. Importing it here keeps --help and error messages fast.
+        # Defer PyTorch imports until after argument validation.
         from neurafoil.training import train
 
         train(

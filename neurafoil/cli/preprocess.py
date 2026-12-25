@@ -10,13 +10,7 @@ from neurafoil.paths import DEFAULT_DATA
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Read the options and convert the simulations into prepared cases.
-
-    You only need to run this once. Training and evaluation read the result.
-
-    Args:
-        argv: The words typed after the command. None reads them from the terminal.
-    """
+    """Convert the requested simulations into prepared cases."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True, help="AirfRANS OF_dataset directory")
     parser.add_argument("--out", type=Path, default=DEFAULT_DATA, help="New directory for prepared cases")
@@ -25,7 +19,6 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--seed", type=int, default=42, help="Validation split seed")
     args = parser.parse_args(argv)
-    # Show the progress messages from preprocessing.py in the terminal.
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
         counts = preprocess(args.source, args.out, surface_cache=args.surface_cache, seed=args.seed)
