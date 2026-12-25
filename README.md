@@ -249,6 +249,10 @@ pre-commit run --all-files
 
 [GitHub Actions](.github/workflows/tests.yml) checks that the lockfile is current, tests locked installs on Linux, macOS and Windows, and tests a separate pip install on Linux. See [development checks](docs/reproducing.md#development-checks) for package builds, type checking and how to update the lockfile.
 
+## License
+
+The [MIT License](LICENSE) covers the source code in this repository. The AirfRANS dataset is distributed separately under the [Open Database License v1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+
 ## Dataset attribution
 
-Florent Bonnet, Ahmed Jocelyn Mazari, Paola Cinnella and Patrick Gallinari, [AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating Reynolds-Averaged Navier–Stokes Solutions](https://arxiv.org/abs/2212.07564), NeurIPS Datasets and Benchmarks, 2022. The [AirfRANS project](https://github.com/Extrality/AirfRANS) lists the [Open Database License v1.0](https://opendatacommons.org/licenses/odbl/1-0/). Download the dataset separately.
+Florent Bonnet, Ahmed Jocelyn Mazari, Paola Cinnella and Patrick Gallinari, [AirfRANS: High Fidelity Computational Fluid Dynamics Dataset for Approximating Reynolds-Averaged Navier–Stokes Solutions](https://arxiv.org/abs/2212.07564), NeurIPS Datasets and Benchmarks, 2022. See the [AirfRANS project](https://github.com/Extrality/AirfRANS) for download instructions.
