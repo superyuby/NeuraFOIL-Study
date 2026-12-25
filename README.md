@@ -151,15 +151,24 @@ python predict.py --both --weights runs/reference --seed 42 --naca 2412 --aoa 5 
 
 ## 3. Prepare AirfRANS
 
-AirfRANS contains 1,000 computational fluid dynamics (CFD) simulations. If you already have `data/chebyshev-v2`, skip the conversion and run the check below.
+> [!IMPORTANT]
+> **Already have the prepared dataset?** If `data/chebyshev-v2/` contains `manifest.json` and the prepared `.npz` files, **skip conversion** and [run the dataset check](#verify-the-dataset).
+>
+> `data/chebyshev-v2/` is the default data directory. A fresh clone does not include the dataset.
 
-Otherwise, extract the [AirfRANS OpenFOAM archive](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset) and point `--source` to the directory containing `manifest.json` and the case folders. You can read the files without installing OpenFOAM.
+### Convert the raw files
+
+AirfRANS contains 1,000 computational fluid dynamics (CFD) simulations. Extract the [AirfRANS OpenFOAM archive](https://airfrans.readthedocs.io/en/latest/notes/dataset.html#downloading-the-dataset) and point `--source` to the directory containing `manifest.json` and the case folders. You can read the files without installing OpenFOAM.
 
 ```sh
 python preprocess.py --source "../OF_dataset"
 ```
 
-The converter saves one compressed file per simulation and a manifest in `data/chebyshev-v2`. Now check the plan without starting training.
+By default, the converter writes one `.npz` file per simulation and a `manifest.json` file to `data/chebyshev-v2/`.
+
+### Verify the dataset
+
+Run this command to check the data and print the study plan without starting training.
 
 ```sh
 python study.py --check
