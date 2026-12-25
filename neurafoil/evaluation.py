@@ -16,7 +16,7 @@ from .data.dataset import TensorMap, read_split
 from .data.io import read_cases, read_manifest
 from .data.normalization import same_stats, target_scales, training_stats
 from .inference import Checkpoint, load_checkpoints, predict_cases
-from .metrics import PAIRED_METRICS, ErrorArrays, Row, error_metrics
+from .metrics import PAIRED_METRICS, ErrorArrays, Row, error_metrics, field_metrics
 from .model import AirfoilCpNet, Predictions
 from .provenance import (
     check_test_split,
@@ -176,7 +176,9 @@ def evaluate(data: Path, folder: Path, seeds: list[int], split: str) -> tuple[li
         paired: dict[str, ErrorArrays] = {}
         for name, fit in pairs[seed].items():
             output = val_predictions[seed, name] if split == "val" else predict_cases(fit.model, stats, cases)
-            metrics, paired[name] = error_metrics({k: v.numpy() for k, v in output.items()}, targets)
+            predicted = {k: v.numpy() for k, v in output.items()}
+            metrics, paired[name] = error_metrics(predicted, targets)
+            metrics.update(field_metrics(predicted, targets))
             if split == "val":
                 metrics.update(_distant_response(fit.model, stats, cases, output))
             # One row of the results table: who, how it was trained, fingerprints, and scores.

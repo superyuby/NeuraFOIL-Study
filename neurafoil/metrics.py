@@ -12,6 +12,8 @@ from collections.abc import Mapping
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
+from .data.forces import reconstruct_forces
+
 # One line of the results table: column name -> value.
 Row = dict[str, str | int | float]
 # One array of errors per quantity, with one number per airfoil.
@@ -104,6 +106,30 @@ def error_metrics(
     if high.any():
         metrics["cd_high"] = float(cd[high].mean())
     return metrics, per_case
+
+
+def field_metrics(predictions: Mapping[str, np.ndarray], cases: Mapping[str, np.ndarray]) -> dict[str, float]:
+    """Compute exploratory metrics after error_metrics validates the predictions."""
+    grid = np.asarray(cases["station_grid"], dtype=np.float64)
+    if grid.ndim != 1 or grid.size < 2 or grid[0] != 0 or grid[-1] != 1 or not np.all(np.diff(grid) > 0):
+        raise ValueError("Expected strictly increasing stations from 0 to 1")
+    # Take the absolute value before integration to prevent cancellation.
+    widths = np.diff(grid)
+    result = {}
+    for key in ("cp", "cf"):
+        error = np.abs(np.subtract(predictions[key], cases[key], dtype=np.float64))
+        midpoint = 0.5 * (error[..., :-1] + error[..., 1:])
+        result[f"{key}_chord"] = float(np.mean(np.sum(midpoint * widths, axis=-1)))
+
+    fields = {**cases, "cp": predictions["cp"], "cf": predictions["cf"]}
+    lift, drag = reconstruct_forces(fields)
+    pressure_reference, _ = reconstruct_forces(cases)
+    # Cf is projected along the freestream and cannot supply the viscous part of lift.
+    result["cl_pressure"] = float(np.abs(lift - pressure_reference).mean())
+    result["cl_from_cp"] = float(np.abs(lift - cases["coeffs"][:, 0]).mean())
+    result["cd_from_fields"] = float(np.abs(drag - cases["coeffs"][:, 1]).mean())
+    result["cd_gap"] = float(np.abs(drag - predictions["coeffs"][:, 1]).mean())
+    return result
 
 
 def paired_interval(differences: ArrayLike) -> tuple[float, float, float]:

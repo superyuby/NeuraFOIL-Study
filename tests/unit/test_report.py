@@ -73,6 +73,21 @@ class ReportTest(unittest.TestCase):
         self.assertIn("12.5°", report)
         self.assertIn("n/a", report)
 
+    def test_exploratory_metrics_are_a_complete_separate_section(self) -> None:
+        from neurafoil.report import FIELD_METRICS
+
+        for row in self.rows:
+            row["cp_chord"] = 1.0
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            write_comparison(self.folder, "test", self.rows, self.differences, self.names)
+        for row in self.rows:
+            row.update(dict.fromkeys(FIELD_METRICS, 1.0))
+        write_comparison(self.folder, "test", self.rows, self.differences, self.names)
+        text = (self.folder / "test.md").read_text(encoding="utf-8")
+        self.assertIn("## Exploratory field checks", text)
+        self.assertIn("Cp MAE fell on 2 of 2 cases.", text)
+        self.assertIn("Cf MAE fell on 0 of 2 cases.", text)
+
     def test_report_shows_when_one_seed_causes_an_improvement(self) -> None:
         # Lift gets better for seed 43 and worse for seed 42. The mean and the interval alone look
         # like a clear improvement.

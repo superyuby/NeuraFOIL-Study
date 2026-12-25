@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from neurafoil.data.naca import build_flow_params
-from neurafoil.metrics import error_metrics, paired_interval
+from neurafoil.metrics import error_metrics, field_metrics, paired_interval
 
 
 class MetricsTest(unittest.TestCase):
@@ -25,6 +25,29 @@ class MetricsTest(unittest.TestCase):
             "cp": np.full((5, 2, 3), -0.5),
             "cf": np.full((5, 2, 3), 0.025),
         }
+
+    def test_chord_weighting_integrates_absolute_residuals(self) -> None:
+        self.cases.update(x_le=np.zeros(5), airfoil_y=np.zeros((5, 2, 3)))
+        self.predictions["cp"][:] = [1.0, -1.0, 0.0]
+        scores = field_metrics(self.predictions, self.cases)
+        self.assertAlmostEqual(scores["cp_chord"], 0.55)
+        self.assertAlmostEqual(scores["cf_chord"], 0.025)
+        self.cases["station_grid"] = np.array([0.0, 0.0, 1.0])
+        with self.assertRaisesRegex(ValueError, "increasing"):
+            field_metrics(self.predictions, self.cases)
+
+    def test_integrated_forces_have_distinct_references(self) -> None:
+        self.cases.update(x_le=np.zeros(5), airfoil_y=np.zeros((5, 2, 3)))
+        self.cases["flow_params"][:] = build_flow_params(0, 3e6)
+        self.cases["cp"][:, 1, :] = 1.0
+        self.cases["coeffs"][:] = [1.1, 0.05]
+        self.predictions["cp"][:] = self.cases["cp"]
+        self.predictions["coeffs"] = np.tile([1.1, 0.06], (5, 1))
+        scores = field_metrics(self.predictions, self.cases)
+        self.assertAlmostEqual(scores["cl_pressure"], 0)
+        self.assertAlmostEqual(scores["cl_from_cp"], 0.1)
+        self.assertAlmostEqual(scores["cd_from_fields"], 0)
+        self.assertAlmostEqual(scores["cd_gap"], 0.01)
 
     def test_physical_errors_preserve_case_order_and_exclude_boundary_angles(self) -> None:
         metrics, per_case = error_metrics(self.predictions, self.cases)

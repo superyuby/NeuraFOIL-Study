@@ -15,6 +15,14 @@ import numpy as np
 from .metrics import PAIRED_METRICS, ErrorArrays, Row, paired_interval
 
 # Internal name of each metric -> the text shown in the report.
+FIELD_METRICS = {
+    "cp_chord": "Chord-weighted Cp MAE",
+    "cf_chord": "Chord-weighted Cf MAE",
+    "cl_pressure": "Pressure lift MAE vs integrated CFD pressure",
+    "cl_from_cp": "Pressure lift MAE vs total CFD lift",
+    "cd_from_fields": "Integrated drag MAE vs total CFD drag",
+    "cd_gap": "Mean absolute gap between integrated and direct drag",
+}
 METRICS = {
     "cp": "Cp MAE",
     "cf": "Cf MAE",
@@ -23,6 +31,7 @@ METRICS = {
     "cd": "Cd MAE",
     "cd_p95": "95th percentile of absolute Cd error",
     "cd_high": "Cd MAE above 12.5° absolute incidence",
+    **FIELD_METRICS,
 }
 
 
@@ -55,10 +64,14 @@ def _validate(split: str, rows: list[Row], differences: ErrorArrays, names: list
         if values.shape != (len(rows) // 2, len(names)) or not np.isfinite(values).all():
             raise ValueError(f"Expected finite {key} differences with shape [seeds, cases]")
 
-    # Every row must have the same columns, and all important metrics must be there. Only
-    # "cd_high" may be missing, because some splits have no steep angles.
+    # Older reports omit exploratory metrics. For new reports, require the full group.
+    # Splits without steep angles can omit cd_high.
     fields = rows[0].keys()
-    required = {"split", "seed", "variant", "grid", "geometry_stats"} | (METRICS.keys() - {"cd_high"})
+    required = {"split", "seed", "variant", "grid", "geometry_stats"} | (
+        METRICS.keys() - {"cd_high"} - FIELD_METRICS.keys()
+    )
+    if FIELD_METRICS.keys() & fields:
+        required.update(FIELD_METRICS)
     if not required <= fields or any(row.keys() != fields for row in rows):
         raise ValueError("Incomplete or inconsistent metric columns")
     diagnostics = fields & {"far_cp", "far_cf"}
@@ -250,6 +263,22 @@ def _render(
     ]
     # First table: the average score of each variant.
     for key, cnn, attention, change, wins in mean_scores(rows):
+        if key == "cp_chord":
+            lines.extend(
+                [
+                    "",
+                    "## Exploratory field checks",
+                    "",
+                    (
+                        "Chord weighting integrates absolute error along the normalized chord. "
+                        "Pressure lift excludes viscous lift. The drag gap measures agreement between "
+                        "the model's two estimates, independently of CFD accuracy."
+                    ),
+                    "",
+                    "| Metric | CNN | Self-attention | Change | Seeds with lower values |",
+                    "|---|---:|---:|---:|---:|",
+                ]
+            )
         lines.append(f"| {METRICS[key]} | {cnn:.8f} | {attention:.8f} | {change} | {wins} |")
     lines.extend(
         [
@@ -276,6 +305,10 @@ def _render(
     for index, seed in enumerate(seeds):
         deltas = " | ".join(f"{differences[key][index].mean():+.8f}" for key in PAIRED_METRICS)
         lines.append(f"| {seed} | {deltas} |")
+    lines.extend(["", "Cases with lower error after averaging paired differences across seeds", ""])
+    for key in ("cp", "cf"):
+        count = np.count_nonzero(differences[key].mean(axis=0) < 0)
+        lines.append(f"- {METRICS[key]} fell on {count} of {len(names)} cases.")
     if split == "val":
         lines.extend(
             ["", "Each checkpoint minimized validation loss, so these scores reflect model selection."]

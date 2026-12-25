@@ -31,7 +31,9 @@ def compare(data: Path, folder: Path, seeds: list[int], split: str) -> list[Row]
         print(f"{METRICS[key]} {delta:+.8f}  95% case bootstrap [{lo:+.8f}, {hi:+.8f}]")
     print("Mean scores across seeds (CNN -> self-attention)")
     for key, cnn, attention, change, wins in mean_scores(rows):
-        print(f"{key:8} {cnn:.8f} -> {attention:.8f}  {change:>7}  {wins} seeds favor self-attention")
+        if key == "cp_chord":
+            print("Exploratory field checks (cd_gap measures agreement between predictions)")
+        print(f"{key:14} {cnn:.8f} -> {attention:.8f}  {change:>7}  {wins} seeds with lower values")
     # Only the validation split has the nose bump test.
     if "far_cp" in rows[0]:
         print("Validation sensitivity to a leading-edge bump (mean absolute change downstream)")
