@@ -2,7 +2,7 @@
 
 [Web app](https://neurafoil.com/) · [iPhone app](https://apps.apple.com/app/neurafoil/id6764410883)
 
-NeuraFOIL evaluates whether adding self-attention to a one-dimensional convolutional neural network (CNN) improves predictions of pressure and wall shear stress along an airfoil's surface.
+NeuraFOIL evaluates the effect of self-attention on the accuracy of one-dimensional convolutional neural networks (CNNs) for aerodynamic prediction. The study examines surface pressure and skin friction distributions, as well as lift and drag coefficients, across a range of airfoil geometries and flow conditions.
 
 Both models use the same training, validation and test splits of the [AirfRANS dataset](#dataset-attribution).
 
