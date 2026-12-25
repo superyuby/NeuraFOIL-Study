@@ -6,6 +6,7 @@ import json
 import math
 import statistics
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 from neurafoil.metrics import Row
@@ -22,6 +23,11 @@ def read_scores(split: str) -> list[Row]:
 
 def percent_change(cnn: float, attention: float) -> str:
     return f"{100 * (attention / cnn - 1):.1f}%".replace("-", "−")
+
+
+def plain_mae(value: float) -> str:
+    """Keep three significant digits, including trailing zeros, without an exponent."""
+    return format(Decimal(f"{value:#.3g}"), "f")
 
 
 class RecordedResultsTest(unittest.TestCase):
@@ -87,10 +93,10 @@ class RecordedResultsTest(unittest.TestCase):
             "cd_gap": "Integrated vs direct drag",
         }
         summaries = {
-            "cp_chord": "Chord-weighted Cp",
-            "cf_chord": "Chord-weighted Cf (10⁻⁵)",
-            "cl_pressure": "Pressure contribution to Cl",
-            "cd_from_fields": "Integrated Cd",
+            "cp_chord": "Pressure (Cp), chord-weighted",
+            "cf_chord": "Wall shear (Cf), chord-weighted",
+            "cl_pressure": "Lift from pressure alone (Cl)",
+            "cd_from_fields": "Drag from pressure and wall shear (Cd)",
         }
         self.assertEqual(labels.keys(), FIELD_METRICS.keys())
         for key, label in labels.items():
@@ -101,10 +107,27 @@ class RecordedResultsTest(unittest.TestCase):
             test_change = percent_change(cnn, attention)
             self.assertIn(f"| {label} | {val_change} | {cnn:#.3g} | {attention:#.3g} | {test_change} |", docs)
             if key in summaries:
-                scale = 100_000 if key == "cf_chord" else 1
                 wins = sum(right < left for left, right in zip(test[::2], test[1::2], strict=True))
                 self.assertIn(
-                    f"| {summaries[key]} | {cnn * scale:#.3g} | {attention * scale:#.3g} "
+                    f"| {summaries[key]} | {plain_mae(cnn)} | {plain_mae(attention)} "
                     f"| {test_change} | {wins} of {len(test) // 2} |",
                     readme,
                 )
+
+    def test_direct_and_integrated_errors_against_total_cfd(self) -> None:
+        readme = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+        direct = read_scores("test")
+        integrated = [row for row in read_scores("supplementary") if row["split"] == "test"]
+        for label, key, field in [
+            ("Total lift (Cl)", "cl", "cl_from_cp"),
+            ("Total drag (Cd)", "cd", "cd_from_fields"),
+        ]:
+            for variant, model in [("cnn", "CNN"), ("self_attention", "CNN + self-attention")]:
+                errors = (
+                    statistics.mean(float(row[key]) for row in direct if row["variant"] == variant),
+                    statistics.mean(float(row[field]) for row in integrated if row["variant"] == variant),
+                )
+                cells = [plain_mae(error) for error in errors]
+                best = errors.index(min(errors))
+                cells[best] = f"**{cells[best]}**"
+                self.assertIn(f"| {label} | {model} | {cells[0]} | {cells[1]} |", readme)
